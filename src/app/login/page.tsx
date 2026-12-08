@@ -32,6 +32,11 @@ interface BoardJob {
 const PIN_LEN = 6;
 const BOARD_REFRESH_MS = 30_000;
 
+// J&F website colors (jfmachineshop.com): navy band + orange buttons.
+const JF_NAVY = '#1d3a47';
+const JF_NAVY_DARK = '#132a34';
+const JF_ORANGE = '#f15a2b';
+
 const priorityColors: Record<number, string> = {
   1: 'bg-red-500',
   2: 'bg-orange-500',
@@ -52,7 +57,7 @@ function daysLeft(due: string): number | null {
 function DueTag({ due }: { due: string }) {
   const n = daysLeft(due);
   if (n === null) return null;
-  const cls = n < 0 ? 'text-red-400' : n <= 20 ? 'text-amber-400' : 'text-muted-foreground';
+  const cls = n < 0 ? 'text-red-400' : n <= 20 ? 'text-amber-400' : 'text-white/60';
   const text = n < 0 ? `${-n}d late` : n === 0 ? 'Due today' : `${n}d`;
   return <span className={`text-[11px] font-bold ${cls}`}>{text}</span>;
 }
@@ -331,28 +336,44 @@ export default function LoginPage() {
 
   // ---------- Shop board (default) ----------
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <header className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-border">
-        {logo}
+    <div
+      className="min-h-screen flex flex-col text-white"
+      style={{ background: `linear-gradient(180deg, ${JF_NAVY} 0%, ${JF_NAVY_DARK} 100%)` }}
+    >
+      {/* White top with the J&F logo and an orange rule, like the website. */}
+      <header
+        className="bg-white flex items-center justify-between gap-3 px-4 sm:px-6 py-3 border-b-4"
+        style={{ borderColor: JF_ORANGE }}
+      >
+        <div className="flex items-center gap-4 min-w-0">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/jf-machine-shop-logo.png" alt="J&F Machine Shop" className="h-10 sm:h-12 w-auto" />
+          <span
+            className="hidden sm:inline text-sm font-black uppercase tracking-[0.2em]"
+            style={{ color: JF_NAVY }}
+          >
+            Job Board
+          </span>
+        </div>
         <button
           type="button"
           onClick={() => switchMode('admin')}
-          className="flex items-center gap-1.5 text-xs text-muted-foreground/70 hover:text-card-foreground"
+          className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
         >
           <ShieldCheck size={13} /> Admin login
         </button>
       </header>
 
-      <p className="px-4 sm:px-6 pt-4 text-sm text-muted-foreground">
+      <p className="px-4 sm:px-6 pt-4 text-sm font-semibold text-white/80">
         Tap your department and enter your PIN to start working.
       </p>
 
       {board === null ? (
-        <div className="flex justify-center py-16 text-muted-foreground">
+        <div className="flex justify-center py-16 text-white/70">
           <Loader2 className="animate-spin" />
         </div>
       ) : board.departments.length === 0 ? (
-        <p className="text-center text-muted-foreground py-16">No departments with machinists yet.</p>
+        <p className="text-center text-white/70 py-16">No departments with machinists yet.</p>
       ) : (
         <main className="flex-1 p-4 sm:p-6 grid gap-4 content-start sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {board.departments.map((d) => {
@@ -362,31 +383,37 @@ export default function LoginPage() {
                 key={d.id}
                 type="button"
                 onClick={() => openDept(d)}
-                className="group text-left rounded-2xl border border-border bg-card overflow-hidden flex flex-col hover:border-primary hover:shadow-lg hover:shadow-primary/10 transition"
+                className="group text-left rounded-2xl overflow-hidden flex flex-col border-2 border-white/10 shadow-xl shadow-black/30 transition hover:-translate-y-0.5 hover:border-[#f15a2b] hover:shadow-[#f15a2b]/25"
+                style={{ backgroundColor: '#24485a' }}
               >
-                <div className="h-1.5" style={{ backgroundColor: d.color }} />
-                <div className="px-4 pt-3 pb-2 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: d.color }} />
-                  <span className="font-black uppercase tracking-wide text-card-foreground truncate">{d.name}</span>
-                  <span className="ml-auto text-xs bg-muted rounded-full px-2 py-0.5 text-card-foreground">{jobs.length}</span>
+                {/* Header in the department's own color so each area stands out. */}
+                <div className="px-4 py-3 flex items-center gap-2" style={{ backgroundColor: d.color }}>
+                  <span className="font-black uppercase tracking-wide text-white truncate drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]">
+                    {d.name}
+                  </span>
+                  <span className="ml-auto text-xs font-black bg-white rounded-full px-2.5 py-0.5" style={{ color: JF_NAVY }}>
+                    {jobs.length}
+                  </span>
                 </div>
-                <p className="px-4 text-[11px] text-muted-foreground truncate">{d.people.map((p) => p.name).join(' · ')}</p>
+                <p className="px-4 pt-2 text-[11px] font-semibold truncate" style={{ color: '#ffb59c' }}>
+                  {d.people.map((p) => p.name).join(' · ')}
+                </p>
 
                 <div className="flex-1 px-3 py-3 space-y-1.5 max-h-72 overflow-y-auto">
                   {jobs.length === 0 ? (
-                    <p className="text-xs text-muted-foreground/70 text-center py-4">No jobs</p>
+                    <p className="text-xs text-white/50 text-center py-4">No jobs</p>
                   ) : (
                     jobs.map((j) => (
                       <div
                         key={j.id}
-                        className={`rounded-lg px-2.5 py-1.5 bg-muted/40 border ${j.inProgress ? 'progress-flash running-light border-orange-500/40' : 'border-transparent'}`}
+                        className={`rounded-lg px-2.5 py-1.5 bg-white/[0.07] border ${j.inProgress ? 'progress-flash running-light border-orange-500/60' : 'border-white/5'}`}
                       >
                         <div className="flex items-center gap-2">
                           <span className={`w-1.5 h-4 rounded-full ${priorityColors[j.priority] || priorityColors[3]}`} />
-                          <span className="font-bold text-sm text-card-foreground">{j.jobNumber ? `#${j.jobNumber}` : j.name}</span>
-                          {j.inProgress && <Flame size={13} className="text-orange-500" />}
+                          <span className="font-bold text-sm text-white">{j.jobNumber ? `#${j.jobNumber}` : j.name}</span>
+                          {j.inProgress && <Flame size={13} className="text-orange-400" />}
                           {String(j.quantity ?? '').trim() && (
-                            <span className="text-[10px] font-bold uppercase tracking-wide rounded bg-sky-500/15 text-sky-300 px-1.5 py-0.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wide rounded bg-sky-400/20 text-sky-200 px-1.5 py-0.5">
                               Qty {String(j.quantity).replace(/\s*pcs?\.?$/i, '')} pcs
                             </span>
                           )}
@@ -394,7 +421,7 @@ export default function LoginPage() {
                             <DueTag due={j.dueDate} />
                           </span>
                         </div>
-                        <div className="flex items-center gap-2 text-[11px] text-muted-foreground pl-3.5">
+                        <div className="flex items-center gap-2 text-[11px] text-white/60 pl-3.5">
                           <span className="truncate">{j.name}</span>
                           {j.assignedTo && <span className="ml-auto flex-shrink-0">👷 {j.assignedTo}</span>}
                         </div>
@@ -404,7 +431,11 @@ export default function LoginPage() {
                   )}
                 </div>
 
-                <div className="px-4 py-2.5 border-t border-border flex items-center justify-center gap-2 text-sm font-bold text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                {/* Orange button like the website's. */}
+                <div
+                  className="m-3 mt-0 py-2.5 rounded-md flex items-center justify-center gap-2 text-sm font-black uppercase tracking-[0.15em] text-white shadow-md transition-[filter] group-hover:brightness-110"
+                  style={{ backgroundColor: JF_ORANGE }}
+                >
                   <LogIn size={16} /> Enter
                 </div>
               </button>
