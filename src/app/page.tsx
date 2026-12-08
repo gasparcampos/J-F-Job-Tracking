@@ -1575,17 +1575,29 @@ export default function Home() {
     );
   }
 
+  // Tabla wears the J&F website colors (navy + orange), like the shop Job
+  // Board. POs keeps its own Access sky-blue look.
+  const brandTheme = viewMode === 'table' && tableTab !== 'pos';
+
   return (
-    <div className="h-screen overflow-hidden bg-background flex flex-col">
+    <div className={`h-screen overflow-hidden bg-background flex flex-col${brandTheme ? ' jf-brand' : ''}`}>
       {/* Header (hidden in the POs tab: only PO things show there; "← Jobs" brings it back). */}
       {!(viewMode === 'table' && tableTab === 'pos') && (
       <nav className="bg-card border-b border-border px-3 sm:px-6 py-3 sm:py-4 flex flex-col sm:flex-row sm:items-center gap-3 z-40 shadow-lg flex-shrink-0">
         {/* Left cluster: logo + view toggle + New Job */}
         <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
           <div className="flex items-center gap-3 w-full sm:w-auto">
+            {brandTheme ? (
+              // J&F logo on a white tile (its navy "JF" wouldn't show on navy).
+              <div className="bg-white rounded-lg px-2 py-1 shadow-lg">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/jf-machine-shop-logo.png" alt="J&F Machine Shop" className="h-8 w-auto" />
+              </div>
+            ) : (
             <div className="bg-primary p-2.5 rounded-xl shadow-lg shadow-primary/30">
               <Wrench size={22} className="text-primary-foreground" />
             </div>
+            )}
             <div>
               <h1 className="font-bold text-xl tracking-tight text-card-foreground">
                 Job Tracker

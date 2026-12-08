@@ -397,3 +397,44 @@
     color: #4a7189;
   }
 }
+
+/* Tabla view: J&F website colors (jfmachineshop.com), same as the shop Job
+   Board — navy background and panels, orange accents and table headers.
+   Scoped to the view, so dialogs (rendered outside it) keep the dark theme. */
+.jf-brand {
+  --background: #132a34;
+  --card: #1d3a47;
+  --card-foreground: #f5f7f8;
+  --foreground: #f5f7f8;
+  --popover: #24485a;
+  --popover-foreground: #f5f7f8;
+  --primary: #f15a2b;
+  --primary-foreground: #ffffff;
+  --secondary: #24485a;
+  --secondary-foreground: #f5f7f8;
+  --muted: #24485a;
+  --muted-foreground: #a9c1cc;
+  --accent: #f15a2b;
+  --accent-foreground: #ffffff;
+  --border: #33596c;
+  --input: #2a4f61;
+  --ring: #f15a2b;
+  background: linear-gradient(180deg, #1d3a47 0%, #132a34 100%);
+}
+.jf-brand > nav {
+  border-bottom: 4px solid #f15a2b;
+}
+/* Table headers in website orange with white titles. */
+.jf-brand thead tr,
+.jf-brand thead tr:hover {
+  background-color: #f15a2b;
+  border-color: #f15a2b;
+}
+.jf-brand thead th {
+  color: #ffffff;
+  font-weight: 800;
+}
+/* Rows alternate a touch so long lists are easier to follow. */
+.jf-brand tbody tr:nth-child(even) {
+  background-color: rgba(255, 255, 255, 0.035);
+}
