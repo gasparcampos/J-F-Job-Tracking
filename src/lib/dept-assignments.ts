@@ -8,6 +8,9 @@
  *  - choice: one of these people; the move dialog asks which one.
  *  - machinists: optional, but only someone with the machinist role (admins
  *    don't machine); the dialog lists just them.
+ *  - open:   lands with nobody assigned; a machinist of that area takes it on
+ *    the floor screen by pressing Start and typing their PIN, which assigns it
+ *    to them.
  *
  * Areas not listed keep whoever the mover picked.
  */
@@ -15,7 +18,8 @@ export type DeptAssignment =
   | { kind: 'fixed'; name: string }
   | { kind: 'none' }
   | { kind: 'choice'; names: string[] }
-  | { kind: 'machinists' };
+  | { kind: 'machinists' }
+  | { kind: 'open' };
 
 export const DEPT_ASSIGNMENTS: Record<string, DeptAssignment> = {
   'NEW MATERIAL': { kind: 'fixed', name: 'Gaspar' },
@@ -31,8 +35,9 @@ export const DEPT_ASSIGNMENTS: Record<string, DeptAssignment> = {
   // José Estrada.
   'LATHE INSPECTION': { kind: 'fixed', name: 'Estrada' },
   'FINAL INSPECTION': { kind: 'fixed', name: 'Estrada' },
-  // Junior, Ángel, Fedex (Federico; "Fedex" is his name in the employee list).
-  MILL: { kind: 'choice', names: ['JR', 'Ángel', 'Fedex'] },
+  // Nobody is picked when a job is dropped here: the mill machinist (JR,
+  // Ángel, Fedex) takes an available job on the floor screen with their PIN.
+  MILL: { kind: 'open' },
   // Karina handles everything from here to shipping.
   KARINA: { kind: 'fixed', name: 'Karina' },
   STAMP: { kind: 'fixed', name: 'Karina' },
@@ -64,7 +69,7 @@ export function resolveAssignee(
   const rule = assignmentForDept(deptName);
   if (!rule) return undefined;
   if (rule.kind === 'fixed') return rule.name;
-  if (rule.kind === 'none') return '';
+  if (rule.kind === 'none' || rule.kind === 'open') return '';
   if (rule.kind === 'machinists') {
     if (!machinistNames) return undefined;
     return machinistNames.find((n) => fold(n) === fold(requested ?? '')) ?? '';

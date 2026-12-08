@@ -30,7 +30,7 @@ export function AssignModal({
 
   // Pre-select default employee when target department changes
   useEffect(() => {
-    // Areas where the person is chosen (Night Shift, Mill) start with nobody
+    // Areas where the person is chosen (Night Shift) start with nobody
     // picked, so the mover has to choose.
     const mustChoose = assignmentForDept(targetDepartment?.name)?.kind === 'choice';
     if (!mustChoose && targetDepartment?.defaultEmployee) {

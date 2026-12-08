@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { jobsDB } from '@/lib/json-db';
+import { jobsDB, JobTakenError } from '@/lib/json-db';
 import { machinistJobGuard } from '@/lib/machinist-guard';
 
 export const runtime = 'nodejs';
@@ -15,7 +15,17 @@ export async function POST(
     const denied = await machinistJobGuard(request, id, 'toggle', body);
     if (denied) return denied;
     const startedBy = typeof body.startedBy === 'string' ? body.startedBy : undefined;
-    const job = await jobsDB.toggleInProgress(id, startedBy);
+    // Taking an unassigned MILL job (set by the guard after checking the PIN).
+    const claimFor = typeof body.claimFor === 'string' ? body.claimFor : undefined;
+    let job;
+    try {
+      job = await jobsDB.toggleInProgress(id, startedBy, { claimFor });
+    } catch (e) {
+      if (e instanceof JobTakenError) {
+        return NextResponse.json({ error: e.message }, { status: 409 });
+      }
+      throw e;
+    }
 
     if (!job) {
       return NextResponse.json({ error: 'Job not found' }, { status: 404 });

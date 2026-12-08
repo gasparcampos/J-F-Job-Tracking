@@ -11,6 +11,14 @@ import { resolveAssignee, assignmentForDept } from './dept-assignments';
 import { FieldValue } from 'firebase-admin/firestore';
 import { formatDuration } from './utils';
 import { workingMsBetween, shiftForDepartment } from './work-hours';
+import { sameName } from './names';
+
+/** Thrown when a machinist tries to take an open-area job someone else already took. */
+export class JobTakenError extends Error {
+  constructor(public takenBy: string) {
+    super(`This job was already taken by ${takenBy}`);
+  }
+}
 
 // ---------- Types ----------
 
@@ -661,8 +669,42 @@ export const jobsDB = {
     return docToJob(updated.id, updated.data()!);
   },
 
-  async toggleInProgress(jobId: string, startedBy?: string): Promise<StoredJob | null> {
+  /**
+   * Start / pause a job. `claimFor` (open areas like MILL): the job is still
+   * unassigned, so starting it assigns it to that machinist first — atomically,
+   * so two people can't take the same job (JobTakenError).
+   */
+  async toggleInProgress(
+    jobId: string,
+    startedBy?: string,
+    opts?: { claimFor?: string },
+  ): Promise<StoredJob | null> {
     const ref = jobsCol().doc(jobId);
+    const claimFor = opts?.claimFor;
+    if (claimFor) {
+      const found = await firestore.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) return false;
+        const cur = snap.data()!;
+        const owner = String(cur.assignedTo ?? '').trim();
+        if (owner && !sameName(owner, claimFor)) throw new JobTakenError(owner);
+        if (cur.inProgress) throw new JobTakenError(owner || 'someone else');
+        if (!owner) {
+          tx.update(ref, {
+            assignedTo: claimFor,
+            history: FieldValue.arrayUnion({
+              id: generateId(),
+              jobId,
+              toDeptId: cur.departmentId,
+              notes: `🙋 Taken by ${claimFor} (PIN)`,
+              timestamp: new Date().toISOString(),
+            }),
+          });
+        }
+        return true;
+      });
+      if (!found) return null;
+    }
     const doc = await ref.get();
     if (!doc.exists) return null;
     const data = doc.data()!;

@@ -60,7 +60,7 @@ export function MoveToAnyDeptModal({
     setSelectedDeptId(deptId);
     // Pre-select default employee for the new department
     const dept = departments.find(d => d.id === deptId);
-    // Areas where the person is chosen (Night Shift, Mill) start with nobody
+    // Areas where the person is chosen (Night Shift) start with nobody
     // picked, so the mover has to choose.
     if (assignmentForDept(dept?.name)?.kind === 'choice') {
       setSelectedEmployee('__none__');

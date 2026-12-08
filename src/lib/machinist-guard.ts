@@ -4,6 +4,7 @@ import { machinistSession } from './auth-guard';
 import { completeTargets, visibleDepartments } from './dept-flow';
 import { verifyPinAttempt } from './pin-attempt';
 import { sameName } from './names';
+import { assignmentForDept } from './dept-assignments';
 
 const deny = (error: string, status = 403) => NextResponse.json({ error }, { status });
 
@@ -11,13 +12,16 @@ const deny = (error: string, status = 403) => NextResponse.json({ error }, { sta
  * Limits what a logged-in machinist can do to a job. Admins and anonymous
  * callers (while login isn't enforced) pass straight through (null).
  * A machinist may only touch jobs in their own departments, and:
- *  - kind 'toggle': Start (job assigned to them + their PIN) / Pause;
+ *  - kind 'toggle': Start (job assigned to them + their PIN) / Pause. In an
+ *    open area (MILL) an unassigned job can be taken: Start + their PIN
+ *    assigns it to them (body.claimFor);
  *  - kind 'update': either save productionNotes, or Complete the job (assigned
  *    to them + their PIN) into one of the allowed next departments.
  * Departments are read fresh from the user record, so an admin's change
  * applies right away without re-login.
- * Always removes body.pin. May set body.notes (who completed it) and
- * body.startedBy (who started it, PIN-verified).
+ * Always removes body.pin. May set body.notes (who completed it),
+ * body.startedBy (who started it, PIN-verified) and body.claimFor (who takes
+ * an unassigned open-area job).
  */
 export async function machinistJobGuard(
   req: Request,
@@ -26,7 +30,10 @@ export async function machinistJobGuard(
   body?: Record<string, unknown>,
 ): Promise<NextResponse | null> {
   const pin = body?.pin;
-  if (body) delete body.pin;
+  if (body) {
+    delete body.pin;
+    delete body.claimFor; // only the PIN check below may set it
+  }
 
   const s = await machinistSession(req);
   if (!s) return null;
@@ -48,6 +55,20 @@ export async function machinistJobGuard(
 
   if (kind === 'toggle') {
     if (job.inProgress) return null; // Pause needs no PIN
+    // Open area (MILL): an unassigned job is up for grabs — whoever starts it
+    // with their PIN takes it.
+    if (!job.assignedTo?.trim()) {
+      const dept = (await departmentsDB.findAll()).find((d) => d.id === job.departmentId);
+      if (assignmentForDept(dept?.name)?.kind === 'open') {
+        const check = await verifyPinAttempt(user, pin);
+        if (!check.ok) return deny(check.error, check.status === 429 ? 429 : 403);
+        if (body) {
+          body.startedBy = user.name;
+          body.claimFor = user.name;
+        }
+        return null;
+      }
+    }
     const denied = await requireOwnerPin();
     if (denied) return denied;
     if (body) body.startedBy = user.name;

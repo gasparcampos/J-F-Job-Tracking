@@ -19,6 +19,7 @@ const NONE = '__none__';
  * assignee rule (lib/dept-assignments.ts):
  *  - fixed  → shows the person, locked.
  *  - none   → shows "Sin asignar", locked.
+ *  - open   → shows "Sin asignar", locked (the machinist takes it with their PIN).
  *  - choice → one button per person; the mover must pick one.
  *  - machinists → the list, but only machinists (or Unassigned).
  *  - no rule → the regular employee list.
@@ -42,7 +43,7 @@ export function AssigneePicker({
     </Label>
   );
 
-  if (rule?.kind === 'fixed' || rule?.kind === 'none') {
+  if (rule?.kind === 'fixed' || rule?.kind === 'none' || rule?.kind === 'open') {
     return (
       <div>
         {label}
@@ -57,7 +58,9 @@ export function AssigneePicker({
             <>
               <UserX size={14} className="text-muted-foreground" />
               Sin asignar
-              <span className="ml-auto text-[10px] font-normal text-muted-foreground">esta área no se asigna</span>
+              <span className="ml-auto text-[10px] font-normal text-muted-foreground">
+                {rule.kind === 'open' ? 'el maquinista lo toma con su PIN' : 'esta área no se asigna'}
+              </span>
             </>
           )}
         </div>
@@ -122,7 +125,7 @@ export function AssigneePicker({
 export function assigneeToSend(deptName: string | undefined, value: string): string | null {
   const rule = assignmentForDept(deptName);
   if (rule?.kind === 'fixed') return rule.name;
-  if (rule?.kind === 'none') return '';
+  if (rule?.kind === 'none' || rule?.kind === 'open') return '';
   if (rule?.kind === 'choice') return rule.names.includes(value) ? value : null;
   return value === NONE ? '' : value;
 }

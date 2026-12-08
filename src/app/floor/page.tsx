@@ -156,8 +156,21 @@ export default function FloorPage() {
     setTab(myDepts.some((d) => d.id === wanted) ? wanted! : myDepts[0].id);
   }, [myDepts, tab]);
 
+  // Open areas (MILL): jobs land there unassigned and the machinist takes one
+  // by pressing Start with their PIN.
+  const openDeptIds = useMemo(
+    () => new Set(departments.filter((d) => assignmentForDept(d.name)?.kind === 'open').map((d) => d.id)),
+    [departments],
+  );
+  // Unassigned job in an open area: anyone working that area can take it.
+  const isAvailable = useCallback(
+    (j: Job) => openDeptIds.has(j.departmentId) && !j.assignedTo?.trim() && !j.inProgress,
+    [openDeptIds],
+  );
+
   // Jobs a person sees in a department: a machinist only sees the jobs
-  // assigned to them (not a co-worker's); admins see every job.
+  // assigned to them (not a co-worker's) plus the available ones in an open
+  // area; admins see every job.
   const visibleIn = useCallback(
     (deptId: string) =>
       jobs.filter(
@@ -165,9 +178,9 @@ export default function FloorPage() {
           j.departmentId === deptId &&
           !j.shipped &&
           j.deviationStatus !== 'pending' &&
-          (me?.user?.role !== 'machinist' || sameName(j.assignedTo, me.user.name)),
+          (me?.user?.role !== 'machinist' || sameName(j.assignedTo, me.user.name) || isAvailable(j)),
       ),
-    [jobs, me],
+    [jobs, me, isAvailable],
   );
 
   const tabJobs = useMemo(
@@ -194,7 +207,8 @@ export default function FloorPage() {
   }, [tabJobs, myQueue]);
 
   // A machinist with nothing assigned to them (in any of their areas) gets a big
-  // flashing notice so they go see their manager instead of grabbing someone else's job.
+  // flashing notice so they go see their manager instead of grabbing someone else's job
+  // — unless an open area (MILL) has jobs waiting for them to take.
   const hasNoAssignedJob = useMemo(() => {
     if (!me?.user || me.user.role !== 'machinist') return false;
     const depts = new Set(me.user.depts);
@@ -203,9 +217,14 @@ export default function FloorPage() {
         depts.has(j.departmentId) &&
         !j.shipped &&
         j.deviationStatus !== 'pending' &&
-        sameName(j.assignedTo, me.user!.name),
+        (sameName(j.assignedTo, me.user!.name) || isAvailable(j)),
     );
-  }, [me, jobs]);
+  }, [me, jobs, isAvailable]);
+  // How many jobs are waiting to be taken in this tab (machinists only).
+  const availableHere = useMemo(
+    () => (me?.user?.role === 'machinist' ? tabJobs.filter(isAvailable).length : 0),
+    [me, tabJobs, isAvailable],
+  );
 
   const countFor = (deptId: string) => visibleIn(deptId).length;
 
@@ -217,8 +236,10 @@ export default function FloorPage() {
   };
 
   const isMachinist = me?.user?.role === 'machinist';
-  // Machinists can only Start/Complete the jobs assigned to them.
+  // Machinists can only Start/Complete the jobs assigned to them (or take an
+  // available one in an open area with Start).
   const isMine = (job: Job) => !isMachinist || sameName(job.assignedTo, me?.user?.name);
+  const canStart = (job: Job) => isMine(job) || (isMachinist && isAvailable(job));
 
   const errorText = async (res: Response) => {
     const data = await res.json().catch(() => ({}));
@@ -233,7 +254,11 @@ export default function FloorPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(pin ? { pin } : {}),
       });
-      if (!res.ok) return errorText(res);
+      if (!res.ok) {
+        // Someone else took it first: refresh so it disappears from the list.
+        if (res.status === 409) void loadData().catch(() => {});
+        return errorText(res);
+      }
       const updated: Job = await res.json();
       replaceJob(updated);
       toast({ title: updated.inProgress ? '🔥 En progreso' : '⏸️ Pausado' });
@@ -249,7 +274,8 @@ export default function FloorPage() {
 
   const toggleProgress = async (job: Job) => {
     if (!job.inProgress && isMachinist) {
-      setPinAsk({ title: `Start ${job.jobNumber ? '#' + job.jobNumber : job.title}`, run: (pin) => doToggle(job, pin) });
+      const label = job.jobNumber ? '#' + job.jobNumber : job.title;
+      setPinAsk({ title: isAvailable(job) ? `Take ${label}` : `Start ${label}`, run: (pin) => doToggle(job, pin) });
       return;
     }
     const err = await doToggle(job);
@@ -426,6 +452,17 @@ export default function FloorPage() {
             ))}
           </div>
 
+          {availableHere > 0 && (
+            <div className="mx-4 mt-4 rounded-2xl border-2 border-sky-500 bg-sky-600/90 px-6 py-4 text-center text-white shadow-xl shadow-sky-600/30">
+              <p className="text-xl sm:text-2xl font-black uppercase tracking-wide">
+                {availableHere} job{availableHere > 1 ? 's' : ''} available
+              </p>
+              <p className="mt-1 text-sm sm:text-base font-semibold">
+                Press Take &amp; Start on the one you will run and type your PIN. It becomes yours.
+              </p>
+            </div>
+          )}
+
           {hasNoAssignedJob && (
             <div className="mx-4 mt-4 rounded-2xl border-4 border-red-500 bg-red-600/90 px-6 py-8 text-center text-white shadow-2xl shadow-red-600/40 animate-pulse">
               <p className="text-3xl sm:text-5xl font-black uppercase tracking-wide">⚠ No job assigned yet</p>
@@ -450,11 +487,12 @@ export default function FloorPage() {
               // first one flashes, and only while none of theirs is already running.
               const rank = myQueue.indexOf(job.id) + 1;
               const mineToStart = markMine && job.id === focusId;
+              const available = isMachinist && isAvailable(job);
               return (
                 <div
                   key={job.id}
                   className={`rounded-2xl border bg-card p-4 flex flex-col gap-3 ${
-                    job.inProgress ? 'progress-flash running-light border-orange-500/40' : mineToStart ? 'flash-mine border-emerald-500' : 'border-border'
+                    job.inProgress ? 'progress-flash running-light border-orange-500/40' : mineToStart ? 'flash-mine border-emerald-500' : available ? 'border-sky-500 border-dashed border-2' : 'border-border'
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -478,6 +516,11 @@ export default function FloorPage() {
                                 ? 'Your job #1 · Do this first'
                                 : `Your job #${rank} · Next`
                               : 'Your job'}
+                          </span>
+                        )}
+                        {available && (
+                          <span className="text-[11px] font-black uppercase tracking-wide text-white px-2 py-0.5 rounded-full bg-sky-600">
+                            Available
                           </span>
                         )}
                         {job.inProgress && (
@@ -532,12 +575,12 @@ export default function FloorPage() {
                     </Button>
                     <Button
                       type="button"
-                      disabled={busy || (!job.inProgress && !isMine(job))}
+                      disabled={busy || (!job.inProgress && !canStart(job))}
                       onClick={() => toggleProgress(job)}
                       className={`h-12 gap-2 font-bold text-white disabled:bg-muted disabled:text-muted-foreground ${job.inProgress ? 'bg-sky-600 hover:bg-sky-500' : 'bg-orange-600 hover:bg-orange-500'}`}
                     >
                       {busy ? <Loader2 size={18} className="animate-spin" /> : job.inProgress ? <Pause size={18} /> : <Play size={18} />}
-                      {job.inProgress ? 'Pausar' : 'Start'}
+                      {job.inProgress ? 'Pausar' : available ? 'Take & Start' : 'Start'}
                     </Button>
                     <Button
                       type="button"
@@ -549,10 +592,16 @@ export default function FloorPage() {
                       <Check size={18} /> Complete
                     </Button>
                   </div>
-                  {!isMine(job) && (
-                    <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground -mt-1">
-                      <Lock size={12} /> {job.assignedTo ? `Assigned to ${job.assignedTo}` : 'Unassigned — talk to your manager'}
+                  {available ? (
+                    <p className="text-center text-xs text-sky-500 font-semibold -mt-1">
+                      Unassigned. Press Take &amp; Start and type your PIN to take it.
                     </p>
+                  ) : (
+                    !isMine(job) && (
+                      <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground -mt-1">
+                        <Lock size={12} /> {job.assignedTo ? `Assigned to ${job.assignedTo}` : 'Unassigned — talk to your manager'}
+                      </p>
+                    )
                   )}
                 </div>
               );
