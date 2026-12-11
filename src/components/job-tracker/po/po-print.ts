@@ -14,6 +14,10 @@ const zip = (z?: string) => {
 /** The Access "Purchase Order" report (PDF Preview / Print Order). */
 export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, supplier: PoSupplier | null) {
   const c = lookups.company;
+  // The email on the PO is the one of whoever made it (Authorized By, from
+  // SETUP -> Employees); the company's front-lobby email when they have none.
+  const emp = lookups.employees.find((e) => e.id === po.employeeId);
+  const email = (emp?.email || c.email || '').trim().toLowerCase();
   const now = new Date();
   const rows = po.lines
     .map(
@@ -58,7 +62,7 @@ export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, suppli
         <img class="logo" src="/jf-machine-shop-logo.png" alt="${esc(c.name)}" />
         <div>${esc(c.address)}</div>
         <div>${esc(c.city)}, ${esc(c.state)} ${esc(zip(c.postalCode))}</div>
-        <div>Phone: ${esc(phone(c.phone))}${c.email ? `  Email: ${esc(c.email)}` : ''}</div>
+        <div>Phone: ${esc(phone(c.phone))}${email ? `  Email: ${esc(email)}` : ''}</div>
       </div>
       <div class="title">
         <h1>Purchase Order</h1>
