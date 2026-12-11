@@ -1512,6 +1512,11 @@ export default function Home() {
           notes: notes || undefined,
         }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast({ title: 'Error', description: data.error || 'Could not ship the job', variant: 'destructive' });
+        return;
+      }
       const updatedJob = await res.json();
       setJobs((prev) => prev.map((j) => (j.id === updatedJob.id ? updatedJob : j)));
       setShipJob(null);

@@ -40,7 +40,11 @@ export function MoveToAnyDeptModal({
   defaultEmployee,
   shipMode,
 }: MoveToAnyDeptModalProps) {
-  const [selectedDeptId, setSelectedDeptId] = useState<string>(defaultDeptId ?? '');
+  // Ship mode has one fixed destination: read it from the prop every render
+  // (the dialog stays mounted, so a value captured once went stale — after the
+  // first ship it was cleared and Confirm Ship stayed disabled).
+  const [pickedDeptId, setSelectedDeptId] = useState<string>(defaultDeptId ?? '');
+  const selectedDeptId = shipMode ? defaultDeptId ?? '' : pickedDeptId;
   const [selectedEmployee, setSelectedEmployee] = useState<string>(defaultEmployee || '__none__');
   const [notes, setNotes] = useState('');
   // When true, the time worked in the current area is discarded on move
@@ -84,7 +88,7 @@ export function MoveToAnyDeptModal({
     onMove(selectedDeptId, employeeToSend, notes, discardTime);
     setNotes('');
     setSelectedDeptId('');
-    setSelectedEmployee('__none__');
+    setSelectedEmployee(defaultEmployee || '__none__');
     setDiscardTime(false);
   };
 
