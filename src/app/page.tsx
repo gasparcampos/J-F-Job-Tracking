@@ -19,7 +19,7 @@ import {
   arrayMove,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
-import { LayoutGrid, List, Plus, Loader2, Wrench, Search, X, LayoutDashboard, ScanLine, Users, HardHat, LogOut, LogIn } from 'lucide-react';
+import { LayoutGrid, List, Plus, Loader2, Wrench, Search, X, LayoutDashboard, ScanLine, Users, HardHat, LogOut, LogIn, AlertTriangle, Truck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/hooks/use-toast';
 import { assignmentForDept } from '@/lib/dept-assignments';
@@ -843,9 +843,16 @@ export default function Home() {
         (j) => (j.jobNumber ?? '').trim().toLowerCase() === jobNumber.toLowerCase()
       );
       if (dup) {
+        // Say where it is: jobs with a pending deviation or already shipped
+        // aren't on the board, so it otherwise looks like it doesn't exist.
+        const where = dup.shipped
+          ? 'Tabla → Shipped'
+          : dup.deviationStatus === 'pending'
+          ? 'Tabla → Deviations (pending deviation)'
+          : departments.find((d) => d.id === dup.departmentId)?.name ?? 'the board';
         toast({
           title: 'Duplicate JOB#',
-          description: `JOB# ${jobNumber} already exists. Use a different work number.`,
+          description: `JOB# ${jobNumber} already exists — it's in ${where}. Use a different work number.`,
           variant: 'destructive',
         });
         return false;
@@ -1741,6 +1748,52 @@ export default function Home() {
       </nav>
       )}
       <UsersModal open={showUsers} departments={departments} onClose={() => setShowUsers(false)} />
+
+      {/* Search hits the board/Active list doesn't show: jobs with a pending
+          deviation (Deviations tab) or already shipped (Shipped tab). Without
+          this, searching such a JOB# looked like "not found" even though it
+          exists (and creating it again says Duplicate JOB#). */}
+      {searchQuery.trim() &&
+        (viewMode !== 'table' || tableTab === 'active') &&
+        (deviationTableJobs.length > 0 || shippedTableJobs.length > 0) && (
+          <div className="mx-4 mt-3 -mb-1 flex flex-wrap items-center gap-2 rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-2.5 text-sm flex-shrink-0">
+            <span className="font-semibold text-card-foreground">
+              {deviationTableJobs.length + shippedTableJobs.length === 1
+                ? 'This search also matches a job that is not on this screen:'
+                : 'This search also matches jobs that are not on this screen:'}
+            </span>
+            {deviationTableJobs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('table');
+                  setTableTab('deviations');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1 text-xs font-bold text-white hover:bg-red-500"
+              >
+                <AlertTriangle size={13} />
+                {deviationTableJobs.length} in Deviations (pending)
+                {deviationTableJobs.length <= 3 &&
+                  ` · ${deviationTableJobs.map((j) => (j.jobNumber ? '#' + j.jobNumber : j.title)).join(', ')}`}
+              </button>
+            )}
+            {shippedTableJobs.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('table');
+                  setTableTab('shipped');
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-3 py-1 text-xs font-bold text-white hover:bg-green-500"
+              >
+                <Truck size={13} />
+                {shippedTableJobs.length} in Shipped
+                {shippedTableJobs.length <= 3 &&
+                  ` · ${shippedTableJobs.map((j) => (j.jobNumber ? '#' + j.jobNumber : j.title)).join(', ')}`}
+              </button>
+            )}
+          </div>
+        )}
 
       {/* Main Content */}
       <main className="flex-1 min-h-0 p-4 overflow-hidden">
