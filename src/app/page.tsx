@@ -1506,7 +1506,13 @@ export default function Home() {
   // Ship confirm: sends the job to the Enviados (Shipped) list and off the
   // Kanban board, recording the processor (defaults to Karina). The target
   // area argument is ignored — shipping has a single destination.
-  const handleShipConfirm = async (_targetDeptId: string, employeeName: string, notes: string) => {
+  const handleShipConfirm = async (
+    _targetDeptId: string,
+    employeeName: string,
+    notes: string,
+    _discardTime?: boolean,
+    shipInfo?: { ticket: string; via: string }
+  ) => {
     if (!shipJob) return;
     try {
       const res = await fetch(`/api/jobs/${shipJob.id}`, {
@@ -1517,6 +1523,8 @@ export default function Home() {
           employeeId: employees.find((e) => e.name === employeeName)?.id,
           employeeName,
           notes: notes || undefined,
+          shipTicket: shipInfo?.ticket || undefined,
+          shipVia: shipInfo?.via || undefined,
         }),
       });
       if (!res.ok) {

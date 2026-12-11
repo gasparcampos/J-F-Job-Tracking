@@ -67,6 +67,8 @@ export interface StoredJob {
   // leaves the Kanban board and lives in the Enviados (Shipped) list.
   shipped?: boolean;
   shippedAt?: string;
+  shipTicket?: string;
+  shipVia?: string;
   history: Array<{
     id: string;
     jobId: string;
@@ -261,6 +263,8 @@ function docToJob(id: string, data: FirebaseFirestore.DocumentData): StoredJob {
     deviationResolvedAt: data.deviationResolvedAt || undefined,
     shipped: data.shipped ?? false,
     shippedAt: data.shippedAt,
+    shipTicket: data.shipTicket || undefined,
+    shipVia: data.shipVia || undefined,
     history: Array.isArray(data.history) ? data.history : [],
     createdAt: data.createdAt ?? new Date().toISOString(),
     updatedAt: data.updatedAt ?? new Date().toISOString(),

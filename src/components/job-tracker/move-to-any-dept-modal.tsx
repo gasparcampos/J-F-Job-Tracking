@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { X, ArrowRight, Building2, Check, RotateCcw } from 'lucide-react';
+import { X, ArrowRight, Building2, Check, RotateCcw, Truck, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -17,11 +18,20 @@ import { DictationButton } from './dictation-button';
 import { AssigneePicker, assigneeToSend } from './assignee-picker';
 import { assignmentForDept } from '@/lib/dept-assignments';
 
+// Carriers offered in the Ship Job dialog ("Shipped by"). First = default.
+export const SHIP_CARRIERS = ['Our Truck', 'FedEx', 'UPS', 'Slingshot'] as const;
+
 interface MoveToAnyDeptModalProps {
   job: Job | null;
   departments: Department[];
   employees: Employee[];
-  onMove: (targetDeptId: string, employeeName: string, notes: string, discardTime: boolean) => void;
+  onMove: (
+    targetDeptId: string,
+    employeeName: string,
+    notes: string,
+    discardTime: boolean,
+    shipInfo?: { ticket: string; via: string }
+  ) => void;
   onCancel: () => void;
   // Optional pre-fill (used by the "Ship" shortcut: target = READY TO SHIP,
   // processor = Karina). When set, the title also reflects the shipping intent.
@@ -47,6 +57,9 @@ export function MoveToAnyDeptModal({
   const selectedDeptId = shipMode ? defaultDeptId ?? '' : pickedDeptId;
   const [selectedEmployee, setSelectedEmployee] = useState<string>(defaultEmployee || '__none__');
   const [notes, setNotes] = useState('');
+  // Ship mode only — both required before Confirm Ship enables.
+  const [shipTicket, setShipTicket] = useState('');
+  const [shipVia, setShipVia] = useState<string>(SHIP_CARRIERS[0]);
   // When true, the time worked in the current area is discarded on move
   // (a "reset" for sending the job back to a previous process).
   const [discardTime, setDiscardTime] = useState(false);
@@ -83,10 +96,23 @@ export function MoveToAnyDeptModal({
   // Follows the target area's assignee rule (fixed person / nobody / pick one).
   const employeeToSend = assigneeToSend(selectedDept?.name, selectedEmployee);
 
+  const shipInfoMissing = !!shipMode && (!shipTicket.trim() || !shipVia);
+  // Shipping has a single destination and the parent ignores the target id,
+  // so a missing READY TO SHIP area must never block Confirm Ship.
+  const canConfirm = (shipMode || !!selectedDeptId) && employeeToSend !== null && !shipInfoMissing;
+
   const handleMove = () => {
-    if (!selectedDeptId || employeeToSend === null) return;
-    onMove(selectedDeptId, employeeToSend, notes, discardTime);
+    if (!canConfirm || employeeToSend === null) return;
+    onMove(
+      selectedDeptId,
+      employeeToSend,
+      notes,
+      discardTime,
+      shipMode ? { ticket: shipTicket.trim(), via: shipVia } : undefined
+    );
     setNotes('');
+    setShipTicket('');
+    setShipVia(SHIP_CARRIERS[0]);
     setSelectedDeptId('');
     setSelectedEmployee(defaultEmployee || '__none__');
     setDiscardTime(false);
@@ -195,6 +221,44 @@ export function MoveToAnyDeptModal({
             onChange={setSelectedEmployee}
           />
 
+          {/* Ship details — required */}
+          {shipMode && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-2 flex items-center gap-1">
+                  <Ticket size={11} /> Ticket # <span className="text-red-500">*</span>
+                </Label>
+                <Input
+                  value={shipTicket}
+                  onChange={(e) => setShipTicket(e.target.value)}
+                  placeholder="e.g. 36947"
+                  inputMode="numeric"
+                  autoFocus
+                  className={`h-12 rounded-lg bg-background ${
+                    shipTicket.trim() ? 'border-border' : 'border-red-500/60'
+                  }`}
+                />
+              </div>
+              <div>
+                <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-2 flex items-center gap-1">
+                  <Truck size={11} /> Shipped by <span className="text-red-500">*</span>
+                </Label>
+                <Select value={shipVia} onValueChange={setShipVia}>
+                  <SelectTrigger className="w-full rounded-lg h-12 bg-background border-border">
+                    <SelectValue placeholder="Select..." />
+                  </SelectTrigger>
+                  <SelectContent className="bg-card border-border">
+                    {SHIP_CARRIERS.map((c) => (
+                      <SelectItem key={c} value={c} className="hover:bg-muted">
+                        {c}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
           {/* Notes */}
           <div>
             <div className="flex items-center justify-between mb-2">
@@ -246,12 +310,17 @@ export function MoveToAnyDeptModal({
           <div className="flex flex-col gap-2 pt-2">
             <Button
               onClick={handleMove}
-              disabled={!selectedDeptId || employeeToSend === null}
+              disabled={!canConfirm}
               className="w-full bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 text-white h-12 rounded-lg font-semibold uppercase tracking-wider shadow-lg disabled:opacity-50"
             >
               <ArrowRight size={16} className="mr-2" />
               {shipMode ? 'Confirm Ship' : 'Confirm Move'}
             </Button>
+            {shipInfoMissing && (
+              <p className="text-[11px] text-center text-red-500 -mt-1">
+                Ticket # and Shipped by are required
+              </p>
+            )}
             <Button
               variant="outline"
               onClick={onCancel}

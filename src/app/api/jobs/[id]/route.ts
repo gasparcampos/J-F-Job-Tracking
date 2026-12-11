@@ -127,18 +127,27 @@ export async function PUT(
               )
             : 0);
         const totalNote = totalWorked > 0 ? `⏱ Total build time: ${formatDuration(totalWorked)}` : '';
+        const shipTicket = typeof body.shipTicket === 'string' ? body.shipTicket.trim().slice(0, 60) : '';
+        const shipVia = typeof body.shipVia === 'string' ? body.shipVia.trim().slice(0, 40) : '';
+        const shipLine = [
+          '🚚 Shipped',
+          shipTicket && `Ticket # ${shipTicket}`,
+          shipVia && `via ${shipVia}`,
+        ].filter(Boolean).join(' · ');
 
         await jobsDB.update(id, {
           shipped: true,
           shippedAt: new Date().toISOString(),
           assignedTo: employeeName || currentJob.assignedTo,
           inProgress: false,
+          shipTicket,
+          shipVia,
         });
         await jobsDB.addHistory(id, {
           toDeptId: currentJob.departmentId,
           employeeId: body.employeeId,
           employeeName: employeeName || currentJob.assignedTo,
-          notes: [body.notes || '🚚 Shipped', totalNote].filter(Boolean).join(' — '),
+          notes: [shipLine, body.notes, totalNote].filter(Boolean).join(' — '),
         });
       } else {
         await jobsDB.update(id, { shipped: false });

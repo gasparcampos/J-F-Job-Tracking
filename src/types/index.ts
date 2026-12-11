@@ -88,6 +88,10 @@ export interface Job {
   // and shows in the Enviados (Shipped) list until returned to active.
   shipped?: boolean;
   shippedAt?: string;
+  // Recorded in the Ship Job dialog: delivery ticket # and carrier
+  // (Our Truck, FedEx, UPS, Slingshot).
+  shipTicket?: string;
+  shipVia?: string;
   history?: JobHistoryEntry[];
   createdAt: string;
   updatedAt: string;
