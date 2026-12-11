@@ -163,7 +163,80 @@ async function bumpVersion(): Promise<void> {
   await stateRef().set({ version: FieldValue.increment(1), changedAt: new Date().toISOString() }, { merge: true });
 }
 
-const g = globalThis as unknown as { __jfPoCache?: { version: number; list: PoSummary[] } };
+const g = globalThis as unknown as {
+  __jfPoCache?: { version: number; list: PoSummary[]; prints: PrintRef[] };
+};
+
+/**
+ * A print / part seen on a past PO (header DWG# & Part, or a line's PART#),
+ * newest PO first. Feeds the DWG# / PART# search on the PO form.
+ */
+export interface PrintRef {
+  partDwg: string; // PO header DWG# & Part
+  partNumber: string; // line PART#
+  rev: string;
+  prodDescrip: string;
+  spec: string;
+  matType: string;
+  poNumber: number;
+  orderDate: string;
+  wo: string;
+}
+
+const squashKey = (v: unknown) => str(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+const realPrint = (v: string) => !!v && !/^N\/?A$/i.test(v.trim());
+
+function printsOf(pos: PurchaseOrder[]): PrintRef[] {
+  const out: PrintRef[] = [];
+  const seen = new Set<string>();
+  for (const p of pos) {
+    const partDwg = realPrint(p.partDwg) ? p.partDwg : '';
+    const lines = p.lines.length ? p.lines : [{} as PoLine];
+    for (const l of lines) {
+      const partNumber = realPrint(str(l.partNumber)) ? str(l.partNumber) : '';
+      if (!partDwg && !partNumber) continue;
+      const rev = realPrint(str(l.rev)) ? str(l.rev) : '';
+      const key = `${squashKey(partDwg)}|${squashKey(partNumber)}|${squashKey(rev)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        partDwg,
+        partNumber,
+        rev,
+        prodDescrip: str(l.prodDescrip),
+        spec: str(l.spec),
+        matType: realPrint(p.matType) ? p.matType : '',
+        poNumber: p.poNumber,
+        orderDate: p.orderDate,
+        wo: str(l.wo).replace(/\D/g, ''),
+      });
+    }
+  }
+  return out;
+}
+
+/** Past-PO prints whose DWG# or PART# contains `q` (ignoring dashes / spaces). */
+export function searchPrints(prints: PrintRef[], q: string, mode: 'dwg' | 'part', limit = 12): PrintRef[] {
+  const k = squashKey(q);
+  if (k.length < 2) return [];
+  const hits: { p: PrintRef; starts: boolean }[] = [];
+  const seen = new Set<string>();
+  for (const p of prints) {
+    const d = squashKey(p.partDwg);
+    const n = squashKey(p.partNumber);
+    if (!d.includes(k) && !n.includes(k)) continue;
+    // Header search: one row per drawing; line search: one per part + rev.
+    const key = mode === 'dwg' ? d || n : `${n || d}|${squashKey(p.rev)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hits.push({ p, starts: d.startsWith(k) || n.startsWith(k) });
+  }
+  // Prints that start with what was typed first; otherwise newest PO first.
+  return hits
+    .sort((a, b) => Number(b.starts) - Number(a.starts))
+    .slice(0, limit)
+    .map((h) => h.p);
+}
 
 async function currentVersion(): Promise<number> {
   const s = await stateRef().get();
@@ -377,14 +450,22 @@ export const purchaseOrdersDB = {
   },
 
   /** Same, with the change counter (used as the list's ETag). */
-  async summariesVersioned(knownVersion?: number): Promise<{ version: number; list: PoSummary[] }> {
+  async summariesVersioned(knownVersion?: number): Promise<{ version: number; list: PoSummary[]; prints: PrintRef[] }> {
     const version = knownVersion ?? (await currentVersion());
     const cached = g.__jfPoCache;
-    if (cached && cached.version === version) return cached;
+    if (cached && cached.version === version && cached.prints) return cached;
     const snap = await posCol().get();
-    const list = snap.docs.map((d) => toSummary(docToPo(d.id, d.data()))).sort((a, b) => b.poNumber - a.poNumber);
-    g.__jfPoCache = { version, list };
+    const pos = snap.docs.map((d) => docToPo(d.id, d.data())).sort((a, b) => b.poNumber - a.poNumber);
+    g.__jfPoCache = { version, list: pos.map(toSummary), prints: printsOf(pos) };
     return g.__jfPoCache;
+  },
+
+  /** DWG# / PART# seen on past POs (cached with the list). */
+  async prints(): Promise<PrintRef[]> {
+    const version = await currentVersion();
+    const cached = g.__jfPoCache;
+    if (cached && cached.version === version && cached.prints) return cached.prints;
+    return (await this.summariesVersioned(version)).prints;
   },
 
   async version(): Promise<number> {

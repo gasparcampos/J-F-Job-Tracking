@@ -26,6 +26,18 @@ import {
   workOrdersOf,
 } from '@/lib/po-shared';
 import { printPurchaseOrder } from './po-print';
+import { PrintSearchInput, jobForPrint, printKey, splitRev, woOf } from './print-search-input';
+import type { PrintRef } from '@/lib/po-db';
+
+// Same look as the form's <Input> boxes.
+const INPUT_CLS =
+  'placeholder:text-muted-foreground border-input flex w-full min-w-0 rounded-md border bg-transparent py-1 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:text-sm';
+
+/** Past-PO print for the same part / drawing as a job (newest first). */
+const printForJob = (job: Job, prints: PrintRef[]) => {
+  const keys = [job.partNumber, job.dwgNumber].map((v) => printKey(splitRev(v).base)).filter(Boolean);
+  return prints.find((p) => [p.partNumber, p.partDwg].some((v) => keys.includes(printKey(splitRev(v).base))));
+};
 
 export const PO_LABEL = 'text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block';
 export const PO_FIELD =
@@ -430,12 +442,29 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                   <Input className={SM} value={draft.heatNumber} onChange={(e) => set('heatNumber', e.target.value)} />
                 </Row>
                 <Row label="DWG# & Part *">
-                  <Input
-                    className={SM}
+                  <PrintSearchInput
+                    mode="dwg"
+                    className={`${INPUT_CLS} ${SM}`}
+                    placeholder="Type DWG# or Part# to search…"
                     value={draft.partDwg}
-                    onChange={(e) => set('partDwg', e.target.value)}
+                    onChange={(v) => set('partDwg', v)}
                     onFocus={() => setHint(HINTS.partDwg)}
                     onBlur={() => setHint(HINTS.partDwgExit)}
+                    jobs={jobs}
+                    deptName={deptName}
+                    onPickJob={(job, prints) => {
+                      const past = printForJob(job, prints);
+                      setDraft((d) =>
+                        d && {
+                          ...d,
+                          partDwg: splitRev(job.dwgNumber).base || splitRev(job.partNumber).base,
+                          matType: d.matType || past?.matType || '',
+                        }
+                      );
+                    }}
+                    onPickPrint={(p) =>
+                      setDraft((d) => d && { ...d, partDwg: p.partDwg || p.partNumber, matType: d.matType || p.matType })
+                    }
                   />
                 </Row>
                 <Row label="MAT-TYPE *">
@@ -468,6 +497,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
               onRemove={(i) => setDraft((d) => (d ? { ...d, lines: d.lines.filter((_, j) => j !== i) } : d))}
               jobFor={jobFor}
               deptName={deptName}
+              jobs={jobs}
             />
 
             {/* Board moves this PO made */}
@@ -665,6 +695,7 @@ function LinesTable({
   onRemove,
   jobFor,
   deptName,
+  jobs,
 }: {
   lines: PoLine[];
   setLine: (i: number, patch: Partial<PoLine>) => void;
@@ -672,7 +703,34 @@ function LinesTable({
   onRemove: (i: number) => void;
   jobFor: (wo: string) => Job | undefined;
   deptName: (id: string) => string;
+  jobs: Job[];
 }) {
+  // Picking a job fills PART# / REV and links the line to its WO (JOB#);
+  // what was bought before for that part fills PROD_DESCRIP / SPEC if empty.
+  const pickJob = (i: number, l: PoLine, job: Job, prints: PrintRef[]) => {
+    const part = splitRev(job.partNumber);
+    const dwg = splitRev(job.dwgNumber);
+    const past = printForJob(job, prints);
+    setLine(i, {
+      partNumber: part.base || dwg.base,
+      rev: part.rev || dwg.rev || past?.rev || l.rev || '',
+      wo: woOf(job),
+      prodDescrip: l.prodDescrip || past?.prodDescrip || job.name || '',
+      spec: l.spec || past?.spec || '',
+    });
+  };
+  // Picking a past-PO print fills the line and links it to the job on the
+  // board with that part / drawing, when there is one.
+  const pickPrint = (i: number, l: PoLine, p: PrintRef) => {
+    const job = jobForPrint(jobs, p);
+    setLine(i, {
+      partNumber: p.partNumber || p.partDwg,
+      rev: p.rev || l.rev || splitRev(job?.partNumber).rev || splitRev(job?.dwgNumber).rev || '',
+      prodDescrip: l.prodDescrip || p.prodDescrip,
+      spec: l.spec || p.spec,
+      wo: l.wo || (job ? woOf(job) : ''),
+    });
+  };
   const cell = 'h-8 w-full rounded border border-input bg-background px-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary/50';
   // PROD_DESCRIP / SPEC wrap and grow taller when the text is long.
   const grow = 'block w-full min-h-8 resize-none overflow-hidden rounded border border-input bg-background px-1.5 py-[7px] text-xs leading-[16px] focus:outline-none focus:ring-1 focus:ring-primary/50';
@@ -720,9 +778,34 @@ function LinesTable({
                       onChange={(e) => setLine(i, { rev: e.target.value })}
                     />
                   </td>
-                  <td className="p-1"><input className={cell} value={l.partNumber ?? ''} onChange={(e) => setLine(i, { partNumber: e.target.value })} /></td>
                   <td className="p-1">
-                    <input className={`${cell} font-semibold`} value={l.wo ?? ''} onChange={(e) => setLine(i, { wo: e.target.value })} />
+                    <PrintSearchInput
+                      mode="part"
+                      className={cell}
+                      placeholder="Part# / DWG#"
+                      value={l.partNumber ?? ''}
+                      onChange={(v) => setLine(i, { partNumber: v })}
+                      jobs={jobs}
+                      deptName={deptName}
+                      onPickJob={(job, prints) => pickJob(i, l, job, prints)}
+                      onPickPrint={(p) => pickPrint(i, l, p)}
+                    />
+                  </td>
+                  <td className="p-1">
+                    <input
+                      className={`${cell} font-semibold`}
+                      value={l.wo ?? ''}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        const j = jobFor(v.replace(/\D/g, ''));
+                        // A WO that's on the board fills an empty PART# / REV.
+                        if (j && !String(l.partNumber ?? '').trim()) {
+                          const part = splitRev(j.partNumber);
+                          const dwg = splitRev(j.dwgNumber);
+                          setLine(i, { wo: v, partNumber: part.base || dwg.base, rev: l.rev || part.rev || dwg.rev || '' });
+                        } else setLine(i, { wo: v });
+                      }}
+                    />
                     {wo && (
                       <span className={`block text-[9px] mt-0.5 ${job ? 'text-green-600' : 'text-muted-foreground'}`}>
                         {job ? `● ${deptName(job.departmentId)}` : 'not on board'}
