@@ -359,6 +359,14 @@ export function validatePo(p: Partial<PurchaseOrder>): string[] {
   if (!p.orderDate) missing.push('Order Date');
   if (!p.eta) missing.push('ETA');
   if (!p.shippingMethodId) missing.push('Shipping Method');
+  if (!p.partDwg) missing.push('DWG# & Part');
+  if (!p.matType) missing.push('MAT-TYPE');
+  // Every line with something on it needs its REV (a bare "units" from the
+  // blank new-line row doesn't count).
+  (p.lines ?? []).forEach((l, i) => {
+    const used = l.prodDescrip || l.spec || l.partNumber || l.wo || l.unitPrice != null;
+    if (used && !String(l.rev ?? '').trim()) missing.push(`REV (Line Item ${i + 1})`);
+  });
   return missing;
 }
 

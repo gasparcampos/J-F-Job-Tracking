@@ -429,7 +429,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                 <Row label="HT#">
                   <Input className={SM} value={draft.heatNumber} onChange={(e) => set('heatNumber', e.target.value)} />
                 </Row>
-                <Row label="DWG# & Part">
+                <Row label="DWG# & Part *">
                   <Input
                     className={SM}
                     value={draft.partDwg}
@@ -438,7 +438,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                     onBlur={() => setHint(HINTS.partDwgExit)}
                   />
                 </Row>
-                <Row label="MAT-TYPE">
+                <Row label="MAT-TYPE *">
                   <Input className={SM} value={draft.matType} onChange={(e) => set('matType', e.target.value)} onFocus={() => setHint(HINTS.matType)} />
                 </Row>
               </div>
@@ -687,7 +687,7 @@ function LinesTable({
               <th className={th} style={{ width: 64 }}>Units</th>
               <th className={th}>PROD_DESCRIP</th>
               <th className={th}>SPEC</th>
-              <th className={th} style={{ width: 70 }}>REV</th>
+              <th className={th} style={{ width: 70 }}>REV *</th>
               <th className={th} style={{ width: 150 }}>PART#</th>
               <th className={th} style={{ width: 110 }}>WO</th>
               <th className={th} style={{ width: 96 }}>Unit Price</th>
@@ -712,7 +712,14 @@ function LinesTable({
                       onChange={(v) => setLine(i, { spec: v })}
                     />
                   </td>
-                  <td className="p-1"><input className={cell} value={l.rev ?? ''} onChange={(e) => setLine(i, { rev: e.target.value })} /></td>
+                  <td className="p-1">
+                    <input
+                      className={`${cell} ${!String(l.rev ?? '').trim() && (l.prodDescrip || l.spec || l.partNumber || l.wo || l.unitPrice != null) ? 'border-red-500! bg-red-100! placeholder:text-red-500' : ''}`}
+                      placeholder="REV"
+                      value={l.rev ?? ''}
+                      onChange={(e) => setLine(i, { rev: e.target.value })}
+                    />
+                  </td>
                   <td className="p-1"><input className={cell} value={l.partNumber ?? ''} onChange={(e) => setLine(i, { partNumber: e.target.value })} /></td>
                   <td className="p-1">
                     <input className={`${cell} font-semibold`} value={l.wo ?? ''} onChange={(e) => setLine(i, { wo: e.target.value })} />

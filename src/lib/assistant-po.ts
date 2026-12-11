@@ -42,13 +42,15 @@ export function buildPoTools() {
     ),
     fn(
       'create_purchase_order',
-      'Create a new Purchase Order. Saving it moves each WO (JOB#) on the board automatically (NDE work to NDE, outside service to O.S). Ask for any required detail that is missing (supplier, description, ETA, who authorizes it).',
+      'Create a new Purchase Order. Saving it moves each WO (JOB#) on the board automatically (NDE work to NDE, outside service to O.S). Ask for any required detail that is missing (supplier, description, ETA, who authorizes it, DWG# & part, material type, and the REV of every line).',
       {
         supplier: { type: 'string', description: 'Supplier name as the user said it.' },
         description: { type: 'string', description: 'PO Description, e.g. COATING, WET MAG, PHOSPHATE, RAW MATERIAL, TOOLING.' },
         eta: { type: 'string', description: 'ETA / date required, YYYY-MM-DD.' },
         authorized_by: { type: 'string', description: 'Employee who authorizes the PO (first or last name).' },
         shipping_method: { type: 'string', description: 'e.g. OUR TRUCK, VENDOR DELIVERY, UPS, HOT SHOT. Default OUR TRUCK.' },
+        part_dwg: { type: 'string', description: 'DWG# & Part (required).' },
+        mat_type: { type: 'string', description: 'MAT-TYPE, material type, e.g. 4140 HT, 17-4 SST H1025 (required).' },
         hot_rush: { type: 'string', description: 'Optional rush flag, e.g. HOT-RUSH PLEASE.' },
         notes: { type: 'string' },
         lines: {
@@ -62,13 +64,13 @@ export function buildPoTools() {
               prod_descrip: { type: 'string', description: 'What it is (part name / material size).' },
               spec: { type: 'string' },
               part_number: { type: 'string' },
-              rev: { type: 'string' },
+              rev: { type: 'string', description: 'Drawing revision (required on every line).' },
               unit_price: { type: 'number' },
             },
           },
         },
       },
-      ['supplier', 'description', 'eta']
+      ['supplier', 'description', 'eta', 'part_dwg', 'mat_type']
     ),
     fn(
       'receive_purchase_order',
@@ -213,6 +215,21 @@ export async function resolvePoCall(name: string, args: Record<string, any>, lan
       rev: String(l.rev ?? '').trim(),
       unitPrice: l.unit_price === undefined ? null : Number(l.unit_price) || 0,
     }));
+    const partDwg = String(args.part_dwg ?? '').trim().toUpperCase();
+    const matType = String(args.mat_type ?? '').trim().toUpperCase();
+    if (!partDwg) {
+      out.errors.push(t('¿Cuál es el DWG# & Part del PO?', "What's the PO's DWG# & Part?"));
+      return;
+    }
+    if (!matType) {
+      out.errors.push(t('¿Cuál es el MAT-TYPE (tipo de material)?', "What's the MAT-TYPE (material type)?"));
+      return;
+    }
+    const noRev = lines.findIndex((l: { rev: string }) => !l.rev);
+    if (noRev >= 0) {
+      out.errors.push(t(`¿Cuál es el REV de la línea ${noRev + 1}?`, `What's the REV of line ${noRev + 1}?`));
+      return;
+    }
     const description = String(args.description ?? '').trim().toUpperCase();
     const kind = poKind({ description }, supplier);
     const wos = lines.map((l: { wo: string }) => l.wo).filter(Boolean);
@@ -236,6 +253,8 @@ export async function resolvePoCall(name: string, args: Record<string, any>, lan
         hotRush: args.hot_rush ?? '',
         notes: args.notes ?? '',
         materialCondition: 'N/A',
+        partDwg,
+        matType,
         lines,
         active: true,
       },

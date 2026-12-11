@@ -42,7 +42,8 @@ KARINA; outside service (coating, phosphate, plating, heat treat, drill & hone, 
 to O.S and comes back to READY TO SHIP, except heat treat and stress relief, which come back
 to WOOD PALLET (carburized parts still go to READY TO SHIP), and EDM, which comes back to
 KARINA. Material and tooling POs don't move jobs. To create
-a PO you need supplier, description, ETA and who authorizes it; ask for what's missing.
+a PO you need supplier, description, ETA, who authorizes it, DWG# & part, MAT-TYPE and the
+REV of every line; ask for what's missing.
 
 PURCHASE ORDER photo steps -- when the photo is a J&F "Purchase Orders" form (title "Purchase
 Order Number: NNNNN", fields Supplier, Order Date, ETA, and a lines table whose WO column
