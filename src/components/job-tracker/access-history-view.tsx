@@ -295,7 +295,18 @@ function AccessJobModal({ job, onClose }: { job: HistoryJob; onClose: () => void
                 {legacy.map(([k, v]) => (
                   <div key={k} className="flex gap-2 min-w-0">
                     <dt className="text-muted-foreground shrink-0">{k}:</dt>
-                    <dd className="text-card-foreground break-all">{v === true ? '✓' : String(v)}</dd>
+                    <dd className="text-card-foreground break-all">
+                      {/* Files kept from a board job (router packet, drawing) open in a new tab. */}
+                      {typeof v === 'string' && /^https?:\/\//.test(v) ? (
+                        <a href={v} target="_blank" rel="noreferrer" className="text-primary underline">
+                          Open
+                        </a>
+                      ) : v === true ? (
+                        '✓'
+                      ) : (
+                        String(v)
+                      )}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -339,7 +350,7 @@ function printAccessJob(job: HistoryJob, main: [string, string | undefined][], l
 <h2>Job details</h2>
 <div class="grid3">${main.filter(([, v]) => v).map(([k, v]) => kv(k, v)).join('')}</div>
 ${job.productionNotes ? `<h2>Notes</h2><p class="notes">${esc(job.productionNotes)}</p>` : ''}
-${legacy.length ? `<h2>Otros campos de Access</h2><div class="grid2">${legacy.map(([k, v]) => kv(k, v)).join('')}</div>` : ''}
+${legacy.length ? `<h2>Otros campos de Access</h2><div class="grid2">${legacy.map(([k, v]) => kv(k, typeof v === 'string' && /^https?:\/\//.test(v) ? '(attached file)' : v)).join('')}</div>` : ''}
 </body></html>`;
   printHtml(html);
 }
