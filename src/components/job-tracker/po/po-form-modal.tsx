@@ -140,7 +140,8 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
   const [uploading, setUploading] = useState(false);
   const [boardMessages, setBoardMessages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
-  const isNew = poId === 'new';
+  // A new PO stops being "new" once it's saved (it then has an id / PO number).
+  const isNew = poId === 'new' && !draft?.id;
 
   useEffect(() => {
     setBoardMessages([]);
@@ -224,8 +225,9 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
     }
   };
 
-  const save = async (andClose: boolean) => {
-    if (!draft) return;
+  /** Saves the PO; returns it as saved, or null when it could not be saved. */
+  const save = async (andClose: boolean): Promise<PurchaseOrder | null> => {
+    if (!draft) return null;
     setSaving(true);
     try {
       // Contact Name lives on the supplier (Access edits the supplier record).
@@ -251,7 +253,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
           description: data.missing ? `Required: ${data.missing.join(', ')}` : data.error,
           variant: 'destructive',
         });
-        return;
+        return null;
       }
       const po: PurchaseOrder = data.po;
       if (pendingFiles.length) await uploadFiles(po.id, pendingFiles);
@@ -265,9 +267,18 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
       onSaved();
       if (andClose && !messages.length) onClose();
       else setDraft({ ...po, lines: po.lines.length ? po.lines : [emptyLine(po.orderDate)] });
+      return po;
     } finally {
       setSaving(false);
     }
+  };
+
+  // A new PO has no number yet: Print Order saves it first, then prints it.
+  const printOrder = async () => {
+    if (!draft) return;
+    if (!isNew) return printPurchaseOrder(draft as PurchaseOrder, lookups, supplier);
+    const po = await save(false);
+    if (po) printPurchaseOrder(po, lookups, supplier);
   };
 
   const remove = async () => {
@@ -302,16 +313,17 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
         </div>
       </div>
       <div className="flex items-center gap-2">
-        {!isNew && draft && (
+        {draft && !loading && (
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="gap-1.5"
-            onClick={() => printPurchaseOrder(draft as PurchaseOrder, lookups, supplier)}
-            title="PDF Preview / Print Order"
+            disabled={saving}
+            onClick={printOrder}
+            title={isNew ? 'Saves the new PO (to get its PO number), then PDF Preview / Print Order' : 'PDF Preview / Print Order'}
           >
-            <Printer size={15} /> Print Order
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <Printer size={15} />} Print Order
           </Button>
         )}
         <button onClick={onClose} className="hover:bg-muted p-2 rounded-lg text-muted-foreground hover:text-card-foreground" aria-label="Close form">
