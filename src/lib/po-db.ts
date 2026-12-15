@@ -131,8 +131,13 @@ const SIZE_GLUED = /\d\s*["'”“″*]*\s*(OD|ID|LG|RD|DIA)/i; // 2.50"ODxSOLID
 const SIZE_X = /[\d¼½¾]\s*["'”“″]*\s*[xX×]\s*["'”“″]*\s*[.\d¼½¾]/;
 const isSize = (s: string) => /\d/.test(s) && (SIZE_X.test(s) || SIZE_WORD.test(s) || SIZE_GLUED.test(s));
 
+// Raw-material POs only (RAW MATERIAL, NEW MATERIAL, MATERIAL, ALUM MATERIAL...),
+// not tooling, testing or outside services.
+const isRawMaterial = (p: PurchaseOrder) => /\b(RAW|MATERIAL)\b/i.test(p.description) && !/TEST/i.test(p.description);
+
 function lineSizes(p: PurchaseOrder): { qty: number | null; size: string }[] {
   const out: { qty: number | null; size: string }[] = [];
+  if (!isRawMaterial(p)) return out;
   for (const l of p.lines) {
     // App POs write the size in PROD_DESCRIP; older Access POs often in SPEC.
     const size = [l.prodDescrip, l.spec].map((s) => (s ?? '').replace(/\s+/g, ' ').trim()).find(isSize);
