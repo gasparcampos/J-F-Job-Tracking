@@ -22,6 +22,7 @@ import {
 import type { Job, Department, Fixture, Gage } from '@/types';
 import { LongNote } from './long-note';
 import { DictationButton } from './dictation-button';
+import { CopyNumber } from './copy-number';
 
 interface JobsTableProps {
   jobs: Job[];
@@ -220,10 +221,10 @@ export function JobsTable({
                           <span><span className="font-semibold text-card-foreground/70">Company:</span> {job.customer}</span>
                         )}
                         {job.dwgNumber && (
-                          <span><span className="font-semibold text-card-foreground/70">DWG#:</span> {job.dwgNumber}</span>
+                          <span><span className="font-semibold text-card-foreground/70">DWG#:</span> <CopyNumber value={job.dwgNumber} /></span>
                         )}
                         {job.partNumber && (
-                          <span><span className="font-semibold text-card-foreground/70">Part#:</span> {job.partNumber}</span>
+                          <span><span className="font-semibold text-card-foreground/70">Part#:</span> <CopyNumber value={job.partNumber} /></span>
                         )}
                       </div>
                     )}
