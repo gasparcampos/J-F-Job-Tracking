@@ -120,7 +120,27 @@ export function toSummary(p: PurchaseOrder): PoSummary {
       .join(' | ')
       .slice(0, 600),
     hasMtr: p.mtr.length > 0,
+    sizes: lineSizes(p),
   };
+}
+
+// Text that is a material size: has a number and either OD/ID/LG-type words or
+// "<n> X <n>" (e.g. `OD 6.5" X 18" LG`, `1.750 X 70" L`, `4-3/4"od x 73.5"L`).
+const SIZE_WORD = /\b(OD|ID|LG|RD|DIA|THK|THICK|SQ|HEX|BAR|ROUND|LONG|DROP|SOLID|PLATE|TUBE)\b|\b[OI]\.\s?D\./i;
+const SIZE_GLUED = /\d\s*["'”“″*]*\s*(OD|ID|LG|RD|DIA)/i; // 2.50"ODxSOLID, 13.75''OD, 05.250*OD
+const SIZE_X = /[\d¼½¾]\s*["'”“″]*\s*[xX×]\s*["'”“″]*\s*[.\d¼½¾]/;
+const isSize = (s: string) => /\d/.test(s) && (SIZE_X.test(s) || SIZE_WORD.test(s) || SIZE_GLUED.test(s));
+
+function lineSizes(p: PurchaseOrder): { qty: number | null; size: string }[] {
+  const out: { qty: number | null; size: string }[] = [];
+  for (const l of p.lines) {
+    // App POs write the size in PROD_DESCRIP; older Access POs often in SPEC.
+    const size = [l.prodDescrip, l.spec].map((s) => (s ?? '').replace(/\s+/g, ' ').trim()).find(isSize);
+    if (!size) continue;
+    out.push({ qty: l.units ?? null, size: size.slice(0, 90) });
+    if (out.length >= 6) break;
+  }
+  return out;
 }
 
 function docToSupplier(id: string, d: FirebaseFirestore.DocumentData): PoSupplier {

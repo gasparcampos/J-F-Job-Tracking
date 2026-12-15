@@ -96,7 +96,12 @@ export type PoSummary = Pick<
   | 'employeeReceived'
   | 'workOrders'
   | 'total'
-> & { lineText: string; hasMtr: boolean };
+> & {
+  lineText: string;
+  hasMtr: boolean;
+  /** Material sizes from the lines (e.g. `OD 6" X ID 3" X 23" LG`), with qty. */
+  sizes?: { qty: number | null; size: string }[];
+};
 
 export interface PoSupplier {
   id: string; // SupplierID

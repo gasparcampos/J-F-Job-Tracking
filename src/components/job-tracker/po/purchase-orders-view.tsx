@@ -279,6 +279,7 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
             <th className={TH}>HT#</th>
             <th className={TH}>DWG# & Part</th>
             <th className={TH}>MAT-TYPE</th>
+            <th className={TH}>Medidas</th>
             <th className={`${TH} text-right`}>Total</th>
           </tr>
         </thead>
@@ -302,12 +303,20 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
               <td className={TD}>{p.heatNumber}</td>
               <td className={TD}>{p.partDwg}</td>
               <td className={TD}>{p.matType}</td>
+              <td className={`${TD} whitespace-nowrap`}>
+                {p.sizes?.map((s, i) => (
+                  <div key={i} className="font-semibold text-card-foreground">
+                    {s.qty != null && s.qty !== 1 && <span className="text-muted-foreground font-normal">{s.qty}× </span>}
+                    {s.size}
+                  </div>
+                ))}
+              </td>
               <td className={`${TD} text-right tabular-nums`}>{p.total ? money(p.total) : ''}</td>
             </tr>
           ))}
           {!allRows.length && (
             <tr>
-              <td colSpan={12} className="p-6 text-center text-sm text-muted-foreground">
+              <td colSpan={13} className="p-6 text-center text-sm text-muted-foreground">
                 No PO matches.
               </td>
             </tr>
