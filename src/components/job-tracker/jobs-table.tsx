@@ -23,6 +23,7 @@ import type { Job, Department, Fixture, Gage } from '@/types';
 import { LongNote } from './long-note';
 import { DictationButton } from './dictation-button';
 import { CopyNumber } from './copy-number';
+import { HoverFilePreview } from './hover-file-preview';
 
 interface JobsTableProps {
   jobs: Job[];
@@ -205,15 +206,18 @@ export function JobsTable({
             <TableRow key={job.id} className="hover:bg-muted/30 border-b border-border transition-colors">
               <TableCell className="px-6 py-3">
                 <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onViewPdf?.(job)}
-                    disabled={!job.fileUrl}
-                    title={job.fileUrl ? 'View PDF' : 'No PDF attached'}
-                    className="bg-primary/10 p-2.5 rounded-lg flex-shrink-0 hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <Eye size={16} className="text-primary" />
-                  </button>
+                  <HoverFilePreview fileUrl={job.fileUrl} fileName={job.fileName}>
+                    <button
+                      type="button"
+                      onClick={() => onViewPdf?.(job)}
+                      disabled={!job.fileUrl}
+                      aria-label={job.fileUrl ? 'View PDF' : 'No PDF attached'}
+                      title={job.fileUrl ? undefined : 'No PDF attached'}
+                      className="bg-primary/10 p-2.5 rounded-lg flex-shrink-0 hover:bg-primary/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                    >
+                      <Eye size={16} className="text-primary" />
+                    </button>
+                  </HoverFilePreview>
                   <div className="flex-1 min-w-0 max-w-[460px]">
                     {(job.customer || job.dwgNumber || job.partNumber) && (
                       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground mb-0.5">
