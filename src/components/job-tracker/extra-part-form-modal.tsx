@@ -389,6 +389,9 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
                 className="w-full rounded-lg h-10 bg-background border border-border text-sm px-3 focus:outline-none focus:ring-1 focus:ring-primary"
               >
                 <option value="">—</option>
+                {/* A saved place that isn't on the list (e.g. imported from
+                    Access: BODEGA, FILE 1) still shows and stays selected. */}
+                {place && !PLACE_OPTIONS.includes(place) && <option value={place}>{place}</option>}
                 {PLACE_OPTIONS.map((p) => (
                   <option key={p} value={p}>{p}</option>
                 ))}
