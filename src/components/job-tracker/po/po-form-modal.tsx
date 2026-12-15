@@ -78,9 +78,9 @@ type Draft = Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt' | 'updatedAt' |
 
 const emptyLine = (date: string): PoLine => ({ date, units: 1, prodDescrip: '', spec: '', rev: '', partNumber: '', unitPrice: null, wo: '' });
 
-// Unit Price box. It keeps what's typed as text, so "19." stays on screen
+// Units / Unit Price box. It keeps what's typed as text, so "19." stays on screen
 // while typing 19.55 (a number-only value would drop the dot and end as 1955).
-function PriceInput({ value, onChange, className }: { value?: number | null; onChange: (v: number | null) => void; className: string }) {
+function NumberInput({ value, onChange, className }: { value?: number | null; onChange: (v: number | null) => void; className: string }) {
   const [text, setText] = useState(value == null ? '' : String(value));
   useEffect(() => {
     // Follow outside changes (another PO loaded, line filled by lookup) unless
@@ -797,7 +797,7 @@ function LinesTable({
               return (
                 <tr key={i} className="border-t border-border align-top">
                   <td className="p-1 pt-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">Line Item {i + 1}</td>
-                  <td className="p-1"><input inputMode="decimal" className={cell} value={l.units ?? ''} onChange={(e) => setLine(i, { units: e.target.value === '' ? null : Number(e.target.value) || 0 })} /></td>
+                  <td className="p-1"><NumberInput className={cell} value={l.units} onChange={(units) => setLine(i, { units })} /></td>
                   <td className="p-1"><GrowText className={grow} value={l.prodDescrip ?? ''} onChange={(v) => setLine(i, { prodDescrip: v })} /></td>
                   <td className="p-1">
                     <GrowText
@@ -849,7 +849,7 @@ function LinesTable({
                       </span>
                     )}
                   </td>
-                  <td className="p-1"><PriceInput className={cell} value={l.unitPrice} onChange={(unitPrice) => setLine(i, { unitPrice })} /></td>
+                  <td className="p-1"><NumberInput className={cell} value={l.unitPrice} onChange={(unitPrice) => setLine(i, { unitPrice })} /></td>
                   <td className="p-1 text-right text-xs tabular-nums pt-2.5">{money(lineSubtotal(l))}</td>
                   <td className="p-1 text-center">
                     <button type="button" onClick={() => onRemove(i)} className="p-1 text-muted-foreground hover:text-destructive" aria-label="Remove line">
