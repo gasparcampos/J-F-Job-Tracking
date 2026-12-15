@@ -78,6 +78,31 @@ type Draft = Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt' | 'updatedAt' |
 
 const emptyLine = (date: string): PoLine => ({ date, units: 1, prodDescrip: '', spec: '', rev: '', partNumber: '', unitPrice: null, wo: '' });
 
+// Unit Price box. It keeps what's typed as text, so "19." stays on screen
+// while typing 19.55 (a number-only value would drop the dot and end as 1955).
+function PriceInput({ value, onChange, className }: { value?: number | null; onChange: (v: number | null) => void; className: string }) {
+  const [text, setText] = useState(value == null ? '' : String(value));
+  useEffect(() => {
+    // Follow outside changes (another PO loaded, line filled by lookup) unless
+    // the text already means the same number.
+    setText((t) => (Number(t.replace(/[$,]/g, '')) === value && t !== '' ? t : value == null ? '' : String(value)));
+  }, [value]);
+  return (
+    <input
+      inputMode="decimal"
+      className={className}
+      value={text}
+      onChange={(e) => {
+        const t = e.target.value;
+        setText(t);
+        const n = Number(t.replace(/[$,\s]/g, ''));
+        if (t.trim() === '') onChange(null);
+        else if (Number.isFinite(n)) onChange(n);
+      }}
+    />
+  );
+}
+
 function blankDraft(): Draft {
   const today = todayIso();
   return {
@@ -824,7 +849,7 @@ function LinesTable({
                       </span>
                     )}
                   </td>
-                  <td className="p-1"><input inputMode="decimal" className={cell} value={l.unitPrice ?? ''} onChange={(e) => setLine(i, { unitPrice: e.target.value === '' ? null : Number(e.target.value.replace(/[$,]/g, '')) })} /></td>
+                  <td className="p-1"><PriceInput className={cell} value={l.unitPrice} onChange={(unitPrice) => setLine(i, { unitPrice })} /></td>
                   <td className="p-1 text-right text-xs tabular-nums pt-2.5">{money(lineSubtotal(l))}</td>
                   <td className="p-1 text-center">
                     <button type="button" onClick={() => onRemove(i)} className="p-1 text-muted-foreground hover:text-destructive" aria-label="Remove line">
