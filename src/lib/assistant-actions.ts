@@ -1,6 +1,7 @@
 import { jobsDB, departmentsDB, extraPartsDB } from './json-db';
 import { PLACE_OPTIONS } from './extra-parts-places';
 import type { AssistantAction } from '@/types';
+import { readJobRouter } from './job-router';
 import { buildPoTools, resolvePoCall, PO_TOOL_NAMES } from './assistant-po';
 
 export type AssistantLang = 'es' | 'en';
@@ -8,6 +9,9 @@ export type AssistantLang = 'es' | 'en';
 export interface ToolCall {
   function?: { name?: string; arguments?: string };
 }
+
+/** Lookup: the router text goes back to the model, nothing to confirm. */
+export const ROUTER_TOOL = 'read_job_router';
 
 const READY_TO_SHIP = 'ready to ship';
 const ASSISTANT_TAG = '🤖 Asistente';
@@ -97,9 +101,31 @@ export function buildAssistantTools(deptNames: string[]) {
       },
       []
     ),
+    fn(
+      ROUTER_TOOL,
+      "Read a job's router (the Route Sheet PDF attached to the job): its operations in order, material, specs and notes, plus where the job is on the board and its last moves. Use it for any question about the router / route sheet / hoja de ruta, or about which operation or process a job is on, what comes next or what is left.",
+      { job_number: jobNumber },
+      ['job_number']
+    ),
     ...buildPoTools(),
   ];
 }
+
+/** How to answer from a router; shared by the text chat and Jarvis. */
+export const ROUTER_PROMPT = `ROUTERS: every job has its router (Route Sheet) attached as a PDF and you CAN read it: call
+read_job_router (a lookup, no confirmation needed). Never say you can't open or read the PDF
+without calling it first. Answer from what it returns and quote the operation number and text
+as printed. Never invent operations or explain them with details the router doesn't give (if it
+only says NDE, don't say which kind); say so when a line is cut off or unreadable.
+The text comes from a scan reader that gets symbols wrong ("±.25" read as "1.25", "Ø.422" as
+"0.422"): whenever you give a dimension, angle or tolerance, tell the user to check it on the PDF.
+The router was scanned before the work started, so it usually doesn't show which operations
+are done. For "which process / operation is it on?", say where the job is on the board, match
+its last moves to the router's operations (e.g. it left STAMP, so the STAMP operation is done)
+and give the next operation on the router. Keep it to two or three sentences: the current
+operation and the next one, without listing the finished ones unless asked. Make clear that this comes from the board, not from
+a mark on the router. If the moves don't match any operation, say that instead of guessing.
+`;
 
 const norm = (s?: string) => (s ?? '').trim().toLowerCase();
 
@@ -126,7 +152,7 @@ export async function resolveToolCalls(
 
   const actions: AssistantAction[] = [];
   const errors: string[] = [];
-  // Plain answers (PO lookups), not changes.
+  // Plain answers (PO and router lookups), not changes.
   const info: string[] = [];
 
   for (const call of toolCalls) {
@@ -141,6 +167,13 @@ export async function resolveToolCalls(
     // Purchase Orders: lookups answer right away; changes are confirmable.
     if (PO_TOOL_NAMES.has(name)) {
       await resolvePoCall(name, args, lang, { actions, errors, info });
+      continue;
+    }
+
+    if (name === ROUTER_TOOL) {
+      const router = await readJobRouter(String(args.job_number ?? ''), lang);
+      if (router.text) info.push(router.text);
+      if (router.error) errors.push(router.error);
       continue;
     }
 

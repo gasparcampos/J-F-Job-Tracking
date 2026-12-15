@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import ZAI from 'z-ai-web-dev-sdk';
 import { buildJobsContext } from '@/lib/assistant-context';
 import { buildPoContext } from '@/lib/assistant-po';
-import { buildAssistantTools, resolveToolCalls, type AssistantLang, type ToolCall } from '@/lib/assistant-actions';
+import { buildAssistantTools, resolveToolCalls, ROUTER_PROMPT, ROUTER_TOOL, type AssistantLang, type ToolCall } from '@/lib/assistant-actions';
 import { ensureZaiConfig } from '@/lib/ensure-zai-config';
 import { departmentsDB } from '@/lib/json-db';
 
@@ -13,6 +13,9 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
 }
+
+// Enough to look at a job's router, and one more if it needs another job's.
+const MAX_ROUTER_ROUNDS = 2;
 
 const SYSTEM_PROMPT = `You are the shop-floor assistant for J&F Machine Shop's job tracker.
 Answer questions about jobs using ONLY the job data provided below -- do not invent
@@ -31,11 +34,12 @@ for confirmation yourself and never say a change is already done. If a needed de
 is missing or ambiguous (e.g. which department, or the JOB# doesn't match any job),
 ask a short question instead of calling a tool. Only call tools for explicit change
 requests, never for plain questions -- except find_purchase_orders, which you may call
-to answer a question about a PO that isn't in the snapshot below.
+to answer a question about a PO that isn't in the snapshot below, and read_job_router.
 Saving or receiving a PO moves its jobs on the board by itself (NDE work to NDE and back
 to KARINA; outside service to O.S and back to READY TO SHIP, or to WOOD PALLET for heat
 treat / stress relief that is not carburized, or to KARINA for EDM).
 
+${ROUTER_PROMPT}
 JOB DATA:
 `;
 
@@ -75,19 +79,41 @@ export async function POST(request: NextRequest) {
       .sort((a, b) => a.order - b.order)
       .map((d) => d.name);
 
-    const completion = await zai.chat.completions.create({
-      model: 'glm-4.6',
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT + jobsContext + poContext },
-        ...messages,
-      ],
-      tools: buildAssistantTools(deptNames),
-      tool_choice: 'auto',
-    });
+    const conversation: any[] = [
+      { role: 'system', content: SYSTEM_PROMPT + jobsContext + poContext },
+      ...messages,
+    ];
+    const ask = async () => {
+      const completion = await zai.chat.completions.create({
+        model: 'glm-4.6',
+        messages: conversation,
+        tools: buildAssistantTools(deptNames),
+        tool_choice: 'auto',
+      });
+      return completion.choices?.[0]?.message ?? {};
+    };
 
-    const message = completion.choices?.[0]?.message ?? {};
+    let message = await ask();
+    // Routers: the model gets the text back and answers from it, instead of
+    // the whole sheet being dumped in the chat.
+    for (let round = 0; round < MAX_ROUTER_ROUNDS; round++) {
+      const calls: (ToolCall & { id?: string })[] = message.tool_calls ?? [];
+      if (!calls.some((c) => c.function?.name === ROUTER_TOOL)) break;
+      conversation.push({ role: 'assistant', content: message.content ?? '', tool_calls: calls });
+      for (const call of calls) {
+        let content = 'Not run yet. Call it again if it is still needed.';
+        if (call.function?.name === ROUTER_TOOL) {
+          const { info, errors } = await resolveToolCalls([call], lang);
+          content = [...info, ...errors].join('\n');
+        }
+        conversation.push({ role: 'tool', tool_call_id: call.id, content });
+      }
+      message = await ask();
+    }
+
     const toolCalls: ToolCall[] = message.tool_calls ?? [];
-    const content: string = (message.content ?? '').trim();
+    // The chat shows plain text, so drop the bold marks the model adds anyway.
+    const content: string = (message.content ?? '').replace(/\*\*(.+?)\*\*/g, '$1').trim();
 
     if (!toolCalls.length) {
       return NextResponse.json({ reply: content });

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { GoogleGenAI, Modality, StartSensitivity, type LiveConnectConfig } from '@google/genai';
 import { buildJobsContext } from '@/lib/assistant-context';
 import { buildPoContext } from '@/lib/assistant-po';
-import { buildAssistantTools } from '@/lib/assistant-actions';
+import { buildAssistantTools, ROUTER_PROMPT } from '@/lib/assistant-actions';
 import { departmentsDB } from '@/lib/json-db';
 
 export const runtime = 'nodejs';
@@ -58,6 +58,7 @@ is the JOB#), the user wants the board updated with where that job was sent:
    The note replaces the job's current note, so say what the current note is.
 4. Say it in one short sentence and ask to confirm, like any other change.
 
+${ROUTER_PROMPT}
 JOB DATA (snapshot at the start of this conversation):
 `;
 
