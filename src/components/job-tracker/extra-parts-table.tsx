@@ -41,7 +41,8 @@ export function ExtraPartsTable({ parts, onEdit, onDelete }: ExtraPartsTableProp
           </TableHeader>
           <TableBody>
             {parts.map((p) => {
-              const qty = qtyInStock(p.partQty);
+              // Green = we have it: still active and a QTY above 0.
+              const qty = p.active && qtyInStock(p.partQty);
               return (
               <TableRow key={p.id} className="hover:bg-muted/30 border-b border-border transition-colors">
                 <TableCell className="px-3 py-2">

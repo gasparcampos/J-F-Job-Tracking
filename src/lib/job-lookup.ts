@@ -56,6 +56,7 @@ export function fmtAccessDate(d?: string): string {
 
 /** A record counts as in stock while its QTY is a number above zero. */
 export function qtyInStock(qty?: string): boolean {
-  const n = Number((qty ?? '').trim());
-  return Number.isFinite(n) && n > 0;
+  // Leading number, so Access notes like "7 SEPMETS" or "3+2" still count.
+  const m = /^\s*(\d+)/.exec(qty ?? '');
+  return !!m && Number(m[1]) > 0;
 }

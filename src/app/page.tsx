@@ -85,6 +85,9 @@ export default function Home() {
   const [extraParts, setExtraParts] = useState<ExtraPart[]>([]);
   // null = closed, {} = new entry, ExtraPart = editing.
   const [editingExtraPart, setEditingExtraPart] = useState<ExtraPart | Record<string, never> | null>(null);
+  // The Extra Parts tab lists only what's in stock (active); this shows the
+  // ones already taken out too.
+  const [showOutOfStock, setShowOutOfStock] = useState(false);
   // Fixtures kept for shipped jobs (same flow as Extra Parts).
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
   // null = closed, {} = new entry, Fixture = editing.
@@ -236,8 +239,9 @@ export default function Home() {
   // text fields so the same search box works for jobs *and* extras.
   const filteredExtraParts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return extraParts;
-    return extraParts.filter((p) =>
+    const base = showOutOfStock ? extraParts : extraParts.filter((p) => p.active);
+    if (!q) return base;
+    return base.filter((p) =>
       [
         p.jobNumber,
         p.dwgNumber,
@@ -253,7 +257,7 @@ export default function Home() {
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q))
     );
-  }, [extraParts, searchQuery]);
+  }, [extraParts, searchQuery, showOutOfStock]);
 
   // Fixtures filter: same global search box (Part#, DWG#, JOB#, ...).
   const filteredFixtures = useMemo(() => {
@@ -2060,9 +2064,20 @@ export default function Home() {
               )}
 
               {tableTab === 'extra-parts' && (
+                <label className="ml-auto inline-flex items-center gap-2 text-xs font-semibold text-muted-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showOutOfStock}
+                    onChange={(e) => setShowOutOfStock(e.target.checked)}
+                    className="h-4 w-4 accent-primary"
+                  />
+                  Mostrar sin stock
+                </label>
+              )}
+              {tableTab === 'extra-parts' && (
                 <Button
                   onClick={() => setEditingExtraPart({})}
-                  className="ml-auto bg-primary hover:bg-primary/90 text-primary-foreground gap-2 shadow-lg shadow-primary/30"
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2 shadow-lg shadow-primary/30"
                   size="sm"
                 >
                   <Plus size={14} />
