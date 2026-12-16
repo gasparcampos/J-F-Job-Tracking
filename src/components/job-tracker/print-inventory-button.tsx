@@ -11,19 +11,25 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import type { ExtraPart } from '@/types';
-import { inventoryByPlace, printInventory } from '@/lib/extra-parts-print';
+import { inventoryByPlace, printInventory, type InventoryItem, type InventoryKind } from '@/lib/inventory-print';
+
+interface PrintInventoryButtonProps<T> {
+  kind: InventoryKind;
+  records: T[];
+  toItem: (record: T) => InventoryItem;
+  className?: string;
+}
 
 /**
- * Prints the Extra Parts in stock: the whole inventory, or only the
- * locations picked. The table's search box doesn't affect it.
+ * Prints what's in stock (extra parts, fixtures): the whole inventory, or only
+ * the locations picked. The table's search box doesn't affect it.
  */
-export function PrintInventoryButton({ parts }: { parts: ExtraPart[] }) {
+export function PrintInventoryButton<T>({ kind, records, toItem, className = '' }: PrintInventoryButtonProps<T>) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const groups = useMemo(() => (open ? inventoryByPlace(parts) : []), [open, parts]);
+  const groups = useMemo(() => (open ? inventoryByPlace(records.map(toItem)) : []), [open, records, toItem]);
   const chosen = groups.filter((g) => picked.has(g.key));
-  const total = (list: typeof groups) => list.reduce((s, g) => s + g.parts.length, 0);
+  const total = (list: typeof groups) => list.reduce((s, g) => s + g.items.length, 0);
 
   const toggle = (key: string) =>
     setPicked((prev) => {
@@ -34,7 +40,7 @@ export function PrintInventoryButton({ parts }: { parts: ExtraPart[] }) {
 
   const print = (list: typeof groups, everything: boolean) => {
     setOpen(false);
-    printInventory(list, everything);
+    printInventory(kind, list, everything);
   };
 
   return (
@@ -46,15 +52,15 @@ export function PrintInventoryButton({ parts }: { parts: ExtraPart[] }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-2">
+        <Button variant="outline" size="sm" className={`gap-2 ${className}`}>
           <Printer size={14} />
           Print Inventory
         </Button>
       </DialogTrigger>
       <DialogContent className="jf-brand sm:max-w-2xl bg-card text-card-foreground">
         <DialogHeader>
-          <DialogTitle>Print Inventory</DialogTitle>
-          <DialogDescription>Extra parts in stock. Print everything, or tap one or more locations.</DialogDescription>
+          <DialogTitle>Print {kind.title} Inventory</DialogTitle>
+          <DialogDescription>Only what is in stock. Print everything, or tap one or more locations.</DialogDescription>
         </DialogHeader>
 
         <Button onClick={() => print(groups, true)} disabled={!groups.length} className="h-11 gap-2 font-semibold">
@@ -86,7 +92,7 @@ export function PrintInventoryButton({ parts }: { parts: ExtraPart[] }) {
                 }`}
               >
                 <span className="min-w-0 break-words">{g.place}</span>
-                <span className={on ? '' : 'text-muted-foreground'}>{g.parts.length}</span>
+                <span className={on ? '' : 'text-muted-foreground'}>{g.items.length}</span>
               </button>
             );
           })}

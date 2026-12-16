@@ -47,6 +47,7 @@ import {
   AccessHistorySearch,
 } from '@/components/job-tracker';
 import { toolingForJob } from '@/lib/tooling-match';
+import { EXTRA_PARTS_LIST, FIXTURES_LIST, extraPartItem, fixtureItem } from '@/lib/inventory-print';
 import { PurchaseOrdersView } from '@/components/job-tracker/po/purchase-orders-view';
 
 // Dynamic import to avoid SSR issues with pdfjs-dist
@@ -2075,7 +2076,9 @@ export default function Home() {
                   Mostrar sin stock
                 </label>
               )}
-              {tableTab === 'extra-parts' && <PrintInventoryButton parts={extraParts} />}
+              {tableTab === 'extra-parts' && (
+                <PrintInventoryButton key="extra-parts" kind={EXTRA_PARTS_LIST} records={extraParts} toItem={extraPartItem} />
+              )}
               {tableTab === 'extra-parts' && (
                 <Button
                   onClick={() => setEditingExtraPart({})}
@@ -2087,9 +2090,12 @@ export default function Home() {
                 </Button>
               )}
               {tableTab === 'fixtures' && (
+                <PrintInventoryButton key="fixtures" kind={FIXTURES_LIST} records={fixtures} toItem={fixtureItem} className="ml-auto" />
+              )}
+              {tableTab === 'fixtures' && (
                 <Button
                   onClick={() => setEditingFixture({})}
-                  className="ml-auto bg-primary hover:bg-primary/90 text-primary-foreground gap-2 shadow-lg shadow-primary/30"
+                  className="bg-primary hover:bg-primary/90 text-primary-foreground gap-2 shadow-lg shadow-primary/30"
                   size="sm"
                 >
                   <Plus size={14} />

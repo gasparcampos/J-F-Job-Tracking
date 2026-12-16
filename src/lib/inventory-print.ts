@@ -1,13 +1,47 @@
-import type { ExtraPart } from '@/types';
+import type { ExtraPart, Fixture } from '@/types';
 import { fmtAccessDate, qtyInStock } from './job-lookup';
 import { todayIso } from './po-shared';
 import { printHtml, escHtml } from './print-html';
 
-/** Parts kept in one location. */
+/** One record on a printed inventory list (an extra part or a fixture). */
+export interface InventoryItem {
+  active: boolean;
+  jobNumber?: string;
+  company?: string;
+  dwgNumber?: string;
+  partNumber?: string;
+  name?: string;
+  place?: string;
+  qty?: string;
+  date?: string;
+  /** Last column: HT# for extra parts, notes for fixtures. */
+  last?: string;
+}
+
+/** What each list is called and how its last two columns are headed. */
+export interface InventoryKind {
+  title: string;
+  dateHeader: string;
+  lastHeader: string;
+}
+
+export const EXTRA_PARTS_LIST: InventoryKind = { title: 'Extra Parts', dateHeader: 'DATE', lastHeader: 'HT#' };
+export const FIXTURES_LIST: InventoryKind = { title: 'Fixtures', dateHeader: 'DATE IN', lastHeader: 'NOTES' };
+
+export const extraPartItem = (p: ExtraPart): InventoryItem => ({
+  ...p,
+  qty: p.partQty,
+  date: p.partDate,
+  last: p.heatNumber,
+});
+
+export const fixtureItem = (f: Fixture): InventoryItem => ({ ...f, date: f.dateIn, last: f.notes });
+
+/** Records kept in one location. */
 export interface PlaceGroup {
   key: string;
   place: string;
-  parts: ExtraPart[];
+  items: InventoryItem[];
 }
 
 // Access spelled some places several ways (FILE 2 / FILE-2 / FILE -2,
@@ -17,15 +51,15 @@ const placeKey = (place?: string) => (place ?? '').toUpperCase().replace(/[\s_-]
 
 const natural = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
-const inStock = (p: ExtraPart) => p.active && qtyInStock(p.partQty);
+const inStock = (p: InventoryItem) => p.active && qtyInStock(p.qty);
 
 /** Pieces in a QTY box; notes after the number ("7 SEPMETS") are ignored. */
-const pieces = (p: ExtraPart) => parseInt(p.partQty ?? '', 10) || 0;
+const pieces = (p: InventoryItem) => parseInt(p.qty ?? '', 10) || 0;
 
 /** Everything in stock, by location, each location sorted by JOB#. */
-export function inventoryByPlace(parts: ExtraPart[]): PlaceGroup[] {
-  const groups = new Map<string, ExtraPart[]>();
-  for (const p of parts) {
+export function inventoryByPlace(items: InventoryItem[]): PlaceGroup[] {
+  const groups = new Map<string, InventoryItem[]>();
+  for (const p of items) {
     if (!inStock(p)) continue;
     const key = placeKey(p.place);
     const list = groups.get(key);
@@ -41,29 +75,30 @@ export function inventoryByPlace(parts: ExtraPart[]): PlaceGroup[] {
         names.set(n, (names.get(n) ?? 0) + 1);
       }
       const place = [...names.entries()].sort((a, b) => b[1] - a[1])[0][0] || 'NO LOCATION';
-      return { key, place, parts: list.sort((a, b) => natural(a.jobNumber ?? '', b.jobNumber ?? '')) };
+      return { key, place, items: list.sort((a, b) => natural(a.jobNumber ?? '', b.jobNumber ?? '')) };
     })
     .sort((a, b) => Number(!a.key) - Number(!b.key) || natural(a.key, b.key));
 }
 
-const COLUMNS: [header: string, cls: string, value: (p: ExtraPart) => string][] = [
+const columns = (kind: InventoryKind): [header: string, cls: string, value: (p: InventoryItem) => string][] => [
   ['JOB#', 'job', (p) => p.jobNumber || ''],
   ['COMPANY', 'company', (p) => p.company || ''],
   ['DWG#', 'num', (p) => p.dwgNumber || ''],
   ['PART#', 'num', (p) => p.partNumber || ''],
   ['NAME', 'name', (p) => p.name || ''],
-  ['QTY', 'qty', (p) => (p.partQty || '').trim()],
-  ['DATE', 'date', (p) => fmtAccessDate(p.partDate)],
-  ['HT#', 'ht', (p) => p.heatNumber || ''],
+  ['QTY', 'qty', (p) => (p.qty || '').trim()],
+  [kind.dateHeader, 'date', (p) => fmtAccessDate(p.date)],
+  [kind.lastHeader, 'last', (p) => p.last || ''],
 ];
 
-const count = (parts: ExtraPart[]) =>
-  `${parts.length} record${parts.length === 1 ? '' : 's'} · ${parts.reduce((s, p) => s + pieces(p), 0)} pcs`;
+const count = (items: InventoryItem[]) =>
+  `${items.length} record${items.length === 1 ? '' : 's'} · ${items.reduce((s, p) => s + pieces(p), 0)} pcs`;
 
 /** Prints the given locations, one table each. */
-export function printInventory(groups: PlaceGroup[], everything: boolean) {
-  const all = groups.flatMap((g) => g.parts);
-  const title = everything ? 'Extra Parts Inventory' : 'Extra Parts Inventory by Location';
+export function printInventory(kind: InventoryKind, groups: PlaceGroup[], everything: boolean) {
+  const all = groups.flatMap((g) => g.items);
+  const title = `${kind.title} Inventory${everything ? '' : ' by Location'}`;
+  const COLUMNS = columns(kind);
   // The first row spans every column, so the widths go in a colgroup.
   const cols = COLUMNS.map(([, c]) => `<col class="w-${c}">`).join('');
   const head = COLUMNS.map(([h, c]) => `<th class="${c}">${escHtml(h)}</th>`).join('');
@@ -72,8 +107,8 @@ export function printInventory(groups: PlaceGroup[], everything: boolean) {
   const tables = groups
     .map(
       (g) => `<table><colgroup>${cols}</colgroup><thead>
-        <tr><th class="place" colspan="${COLUMNS.length}">${escHtml(g.place)}<span>${count(g.parts)}</span></th></tr>
-        <tr>${head}</tr></thead><tbody>${g.parts
+        <tr><th class="place" colspan="${COLUMNS.length}">${escHtml(g.place)}<span>${count(g.items)}</span></th></tr>
+        <tr>${head}</tr></thead><tbody>${g.items
           .map((p) => `<tr>${COLUMNS.map(([, c, f]) => `<td class="${c}">${escHtml(f(p))}</td>`).join('')}</tr>`)
           .join('')}</tbody></table>`
     )
@@ -99,7 +134,7 @@ export function printInventory(groups: PlaceGroup[], everything: boolean) {
       .w-num { width: 16%; }
       .w-qty { width: 7%; }
       .w-date { width: 8%; }
-      .w-ht { width: 11%; }
+      .w-last { width: 13%; }
     </style></head><body>
     <h1>J&amp;F Machine Shop — ${escHtml(title)}</h1>
     <div class="sub">${fmtAccessDate(todayIso())} · ${groups.length} location${groups.length === 1 ? '' : 's'} · ${count(all)}</div>
