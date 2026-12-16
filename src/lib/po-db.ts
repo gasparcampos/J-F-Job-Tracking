@@ -15,7 +15,7 @@
  */
 import { FieldValue } from 'firebase-admin/firestore';
 import { firestore } from './firebase-admin';
-import { activeForStatus, employeeLabel, nowTime, poTotal, todayIso, workOrdersOf } from './po-shared';
+import { activeForStatus, employeeLabel, poTotal, shopTime, todayIso, workOrdersOf } from './po-shared';
 import type {
   PoCompany,
   PoEmployee,
@@ -55,6 +55,12 @@ function stripUndefined<T extends Record<string, unknown>>(o: T): T {
 
 // ---------- docs -> objects ----------
 
+/** POs made in the app before TIME ORDER was saved: use when they were created. */
+function createdTime(d: FirebaseFirestore.DocumentData): string {
+  const at = d.source === 'app' ? new Date(str(d.createdAt)) : null;
+  return at && !Number.isNaN(at.getTime()) ? shopTime(at) : '';
+}
+
 function docToPo(id: string, d: FirebaseFirestore.DocumentData): PurchaseOrder {
   const lines: PoLine[] = Array.isArray(d.lines) ? d.lines : [];
   return {
@@ -67,7 +73,7 @@ function docToPo(id: string, d: FirebaseFirestore.DocumentData): PurchaseOrder {
     employeeName: str(d.employeeName),
     orderDate: str(d.orderDate),
     eta: str(d.eta),
-    timeOrder: str(d.timeOrder),
+    timeOrder: str(d.timeOrder) || createdTime(d),
     shippingMethodId: str(d.shippingMethodId),
     shippingMethod: str(d.shippingMethod),
     materialCondition: str(d.materialCondition),
@@ -514,9 +520,10 @@ export const purchaseOrdersDB = {
   async create(body: Record<string, unknown>): Promise<PurchaseOrder> {
     const clean = await cleanPo({
       orderDate: todayIso(),
-      timeOrder: nowTime(),
       active: true,
       ...body,
+      // After body: the form sends a blank time, which must not win.
+      timeOrder: shopTime(),
     });
     const missing = validatePo(clean);
     if (missing.length) throw new PoValidationError(missing);

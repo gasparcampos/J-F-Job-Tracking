@@ -155,9 +155,9 @@ export function todayIso(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: SHOP_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
-/** Shop-local time now as HH:MM:SS (Access TIME ORDER). */
-export function nowTime(): string {
-  return new Intl.DateTimeFormat('en-GB', { timeZone: SHOP_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date());
+/** Shop-local time as HH:MM:SS (Access TIME ORDER), now unless a date is given. */
+export function shopTime(at: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: SHOP_TZ, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(at);
 }
 
 /** "09:16:20" -> "9:16:20 AM". */
