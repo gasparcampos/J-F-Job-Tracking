@@ -9,6 +9,7 @@ export { JobsTable } from './jobs-table';
 export { MoveToAnyDeptModal } from './move-to-any-dept-modal';
 export { AssistantPanel } from './assistant-panel';
 export { ExtraPartsTable } from './extra-parts-table';
+export { PrintInventoryButton } from './print-inventory-button';
 export { ExtraPartFormModal } from './extra-part-form-modal';
 export { FixturesTable } from './fixtures-table';
 export { FixtureFormModal } from './fixture-form-modal';

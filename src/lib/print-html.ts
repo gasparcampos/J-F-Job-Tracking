@@ -36,6 +36,14 @@ export function printHtml(html: string) {
         min-height: 0 !important;
         overflow: visible !important;
       }
+      /* An open dialog locks the page's scroll, which would cut the printout
+         to one page. Needs to outrank the lock's own !important rule. */
+      html body[data-scroll-locked] {
+        overflow: visible !important;
+        position: static !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
       body > *:not(#${ROOT_ID}) { display: none !important; }
       #${ROOT_ID} { display: block !important; }
     }`;

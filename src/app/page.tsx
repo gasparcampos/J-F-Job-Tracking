@@ -35,6 +35,7 @@ import {
   AssistantPanel,
   ExtraPartsTable,
   ExtraPartFormModal,
+  PrintInventoryButton,
   FixturesTable,
   FixtureFormModal,
   GagesTable,
@@ -2074,6 +2075,7 @@ export default function Home() {
                   Mostrar sin stock
                 </label>
               )}
+              {tableTab === 'extra-parts' && <PrintInventoryButton parts={extraParts} />}
               {tableTab === 'extra-parts' && (
                 <Button
                   onClick={() => setEditingExtraPart({})}
