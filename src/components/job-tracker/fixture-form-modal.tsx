@@ -11,6 +11,7 @@ import type { Fixture, Gage, Job, Employee, CreateFixtureInput } from '@/types';
 import { sameTooling, gageAvailable } from '@/lib/tooling-match';
 import { FIXTURE_PLACE_OPTIONS } from '@/lib/extra-parts-places';
 import { printHtml, escHtml } from '@/lib/print-html';
+import { stampUpdatedNote } from '@/lib/updated-note';
 import { lookupJob, exactJobByNumber, fmtAccessDate } from '@/lib/job-lookup';
 import { useJobsWithHistory } from '@/lib/use-job-history';
 import { DictationButton } from './dictation-button';
@@ -146,6 +147,13 @@ export function FixtureFormModal({ fixture, jobs: currentJobs, employees, onSave
 
   const handlePrintLabel = () => {
     const qrSvg = qrRef.current?.querySelector('svg')?.outerHTML ?? '';
+    // Printing stamps FIX NOTES with today's date, on the label and in the
+    // record. Only the notes are saved; other unsaved edits wait for Save.
+    const printedNotes = stampUpdatedNote(notes);
+    setNotes(printedNotes);
+    if (existing && printedNotes !== (existing.notes ?? '')) {
+      void onSave({ notes: printedNotes }, existing.id);
+    }
     // Same order as the Access ADD-FIX form. JOB# prints big under the QR.
     const rows: [string, string][] = [
       ['COMPANY', company],
@@ -156,7 +164,7 @@ export function FixtureFormModal({ fixture, jobs: currentJobs, employees, onSave
       ['FIX QTY', qty],
       ['FIX DATE IN', fmtAccessDate(dateIn)],
       ['EMPLOYEE', employeeName === '__none__' ? '' : employeeName],
-      ['FIX NOTES', notes],
+      ['FIX NOTES', printedNotes],
     ];
     if (!active) rows.push(['FIX DATE OUT', fmtAccessDate(dateOut || today())]);
     const rowsHtml = rows
