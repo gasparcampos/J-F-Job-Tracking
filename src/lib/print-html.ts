@@ -1,6 +1,15 @@
 const ROOT_ID = '__jf-print-root';
 const STYLE_ID = '__jf-print-style';
 
+// The browser prints the site's address (and date / title) around every sheet
+// unless the page fills those margins itself. Filling them keeps the address
+// off the paper; only the sheet number stays.
+const MARGIN_RULES = `@page {
+        @top-left { content: ""; }
+        @bottom-left { content: ""; }
+        @bottom-right { content: counter(page) " / " counter(pages); font: 9px Arial, Helvetica, sans-serif; color: #444; }
+      }`;
+
 /**
  * Prints a standalone HTML document (its <style> blocks and <body>) from the
  * CURRENT page: the content is mounted in a shadow root (so its CSS can't
@@ -28,6 +37,7 @@ export function printHtml(html: string) {
   style.textContent = `
     #${ROOT_ID} { display: none; }
     @media print {
+      ${MARGIN_RULES}
       ${pageRules}
       html, body {
         background: #fff !important;
