@@ -1,4 +1,5 @@
-const UPDATED_RE = /\bupdated:?\s+\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/i;
+// Also the ways it was typed by hand: "UPDATE @ 12/14/2026", "Update: 12/14/26".
+const UPDATED_RE = /\bupdated?\s*[:@]?\s*\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/i;
 
 /** M/D/YYYY in the shop's local time (not UTC, which is tomorrow by evening). */
 function localDate(d: Date): string {
