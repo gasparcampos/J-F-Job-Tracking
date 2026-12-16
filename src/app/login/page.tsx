@@ -431,12 +431,13 @@ export default function LoginPage() {
                   )}
                 </div>
 
-                {/* Orange button like the website's. */}
+                {/* Button in the department's own color, matching its header. */}
                 <div
                   className="m-3 mt-0 py-2.5 rounded-md flex items-center justify-center gap-2 text-sm font-black uppercase tracking-[0.15em] text-white shadow-md transition-[filter] group-hover:brightness-110"
-                  style={{ backgroundColor: JF_ORANGE }}
+                  style={{ backgroundColor: d.color }}
                 >
-                  <LogIn size={16} /> Enter
+                  <LogIn size={16} />
+                  <span className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]">Enter</span>
                 </div>
               </button>
             );
