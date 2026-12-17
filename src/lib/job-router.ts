@@ -103,6 +103,21 @@ function boardStatus(job: StoredJob, departments: StoredDepartment[], lang: Lang
     .join('\n');
 }
 
+/** Just the job's route sheet text, or '' when it has none or can't be read. */
+export async function routeSheetText(job: StoredJob): Promise<string> {
+  for (const file of jobFiles(job)) {
+    const path = storagePath(file.url);
+    if (!path) continue;
+    try {
+      const { routePages } = await readFile(path);
+      if (routePages.length) return routePages.join('\n');
+    } catch (error) {
+      console.error('Router file error:', path, error);
+    }
+  }
+  return '';
+}
+
 /**
  * The router of a job as plain text plus where the job is on the board, or
  * the reason it can't be read.

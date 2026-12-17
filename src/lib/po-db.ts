@@ -16,6 +16,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { firestore } from './firebase-admin';
 import { activeForStatus, employeeLabel, poTotal, shopTime, todayIso, workOrdersOf } from './po-shared';
+import { specUse, type SpecUse } from './po-spec';
 import type {
   PoCompany,
   PoEmployee,
@@ -195,7 +196,7 @@ async function bumpVersion(): Promise<void> {
 }
 
 const g = globalThis as unknown as {
-  __jfPoCache?: { version: number; list: PoSummary[]; prints: PrintRef[] };
+  __jfPoCache?: { version: number; list: PoSummary[]; prints: PrintRef[]; specs: SpecUse[] };
 };
 
 /**
@@ -245,6 +246,8 @@ function printsOf(pos: PurchaseOrder[]): PrintRef[] {
   }
   return out;
 }
+
+const specsOf = (pos: PurchaseOrder[]): SpecUse[] => pos.flatMap((p) => p.lines.map((l) => specUse(p, l)).filter((u) => u !== null));
 
 /** Past-PO prints whose DWG# or PART# contains `q` (ignoring dashes / spaces). */
 export function searchPrints(prints: PrintRef[], q: string, mode: 'dwg' | 'part', limit = 12): PrintRef[] {
@@ -481,13 +484,13 @@ export const purchaseOrdersDB = {
   },
 
   /** Same, with the change counter (used as the list's ETag). */
-  async summariesVersioned(knownVersion?: number): Promise<{ version: number; list: PoSummary[]; prints: PrintRef[] }> {
+  async summariesVersioned(knownVersion?: number): Promise<{ version: number; list: PoSummary[]; prints: PrintRef[]; specs: SpecUse[] }> {
     const version = knownVersion ?? (await currentVersion());
     const cached = g.__jfPoCache;
-    if (cached && cached.version === version && cached.prints) return cached;
+    if (cached && cached.version === version && cached.specs) return cached;
     const snap = await posCol().get();
     const pos = snap.docs.map((d) => docToPo(d.id, d.data())).sort((a, b) => b.poNumber - a.poNumber);
-    g.__jfPoCache = { version, list: pos.map(toSummary), prints: printsOf(pos) };
+    g.__jfPoCache = { version, list: pos.map(toSummary), prints: printsOf(pos), specs: specsOf(pos) };
     return g.__jfPoCache;
   },
 
@@ -497,6 +500,11 @@ export const purchaseOrdersDB = {
     const cached = g.__jfPoCache;
     if (cached && cached.version === version && cached.prints) return cached.prints;
     return (await this.summariesVersioned(version)).prints;
+  },
+
+  /** SPEC of every past PO line, newest first (cached with the list). */
+  async specs(): Promise<SpecUse[]> {
+    return (await this.summariesVersioned()).specs;
   },
 
   async version(): Promise<number> {

@@ -26,8 +26,9 @@ import {
   workOrdersOf,
 } from '@/lib/po-shared';
 import { printPurchaseOrder } from './po-print';
-import { PrintSearchInput, jobForPrint, printKey, splitRev, woOf } from './print-search-input';
+import { PrintSearchInput, jobForPrint, printKey, woOf } from './print-search-input';
 import type { PrintRef } from '@/lib/po-db';
+import { partRev, splitRev, type SpecSuggestion } from '@/lib/po-spec';
 
 // Same look as the form's <Input> boxes.
 const INPUT_CLS =
@@ -71,10 +72,94 @@ function Row({ label, labelClass = '', children }: { label: string; labelClass?:
   );
 }
 
-type Draft = Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt' | 'updatedAt' | 'source' | 'workOrders' | 'total'> & {
+/** A line on the form. Only PoLine is saved; the rest is how it was filled. */
+type FormLine = PoLine & {
+  /** The board job its WO matched, while this form is open. */
+  jobId?: string;
+  /** What the form filled in by itself: still replaceable until it's edited. */
+  auto?: Partial<PoLine>;
+  /** SPEC was edited by hand: leave it alone. */
+  specTyped?: boolean;
+};
+
+type Draft = Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt' | 'updatedAt' | 'source' | 'workOrders' | 'total' | 'lines'> & {
   id?: string;
   poNumber?: number;
+  lines: FormLine[];
 };
+
+const blank = (v: unknown) => !String(v ?? '').trim();
+/** Empty, or still what the form put there. */
+const isFree = (l: FormLine, k: 'partNumber' | 'rev' | 'prodDescrip' | 'spec') => blank(l[k]) || l[k] === l.auto?.[k];
+
+/** Fills a line from its job: PART#, REV (the part's revision, or N/A) and the part name. */
+function fillFromJob(l: FormLine, job: Job, withName: boolean): FormLine {
+  const part = splitRev(job.partNumber).base;
+  const auto: Partial<PoLine> = {
+    partNumber: part || splitRev(job.dwgNumber).base,
+    rev: partRev(part ? job.partNumber : job.dwgNumber),
+    prodDescrip: withName ? (job.name ?? '').trim() : '',
+    spec: l.jobId === job.id ? l.auto?.spec : undefined,
+  };
+  const next: FormLine = { ...l, jobId: job.id, auto };
+  if (l.jobId !== job.id && isFree(l, 'spec')) Object.assign(next, { spec: '', specTyped: false });
+  if (isFree(l, 'partNumber')) next.partNumber = auto.partNumber;
+  if (isFree(l, 'rev')) next.rev = auto.rev;
+  if (isFree(l, 'prodDescrip')) next.prodDescrip = auto.prodDescrip;
+  return next;
+}
+
+/** The WO no longer matches a job: take back what the form filled in. */
+function clearFromJob(l: FormLine): FormLine {
+  if (!l.jobId) return l;
+  const next: FormLine = { ...l, jobId: undefined, auto: undefined, specTyped: false };
+  for (const k of ['partNumber', 'rev', 'prodDescrip', 'spec'] as const) if (isFree(l, k)) next[k] = '';
+  return next;
+}
+
+/**
+ * SPEC of the lines whose WO was just typed, read from the job's router for
+ * this supplier / description (see po-spec.ts). Returns each line's result;
+ * null while it's being read, undefined when there's nothing to look up.
+ */
+function useRouterSpecs(draft: Draft | null, apply: (found: (l: FormLine) => SpecSuggestion | null | undefined) => void) {
+  const [specs, setSpecs] = useState<Record<string, SpecSuggestion | null>>({});
+  const supplierId = draft?.supplierId ?? '';
+  const description = draft?.description.trim() ?? '';
+  const keyOf = (l: FormLine) => (l.jobId && supplierId ? `${l.jobId}|${supplierId}|${description}` : '');
+  const wanted = [...new Set((draft?.lines ?? []).filter((l) => !l.specTyped && isFree(l, 'spec')).map(keyOf))]
+    .filter((k) => k && !(k in specs))
+    .join('\n');
+
+  useEffect(() => {
+    if (!wanted) return;
+    // A moment after typing stops (the Description is part of the question).
+    const t = setTimeout(() => {
+      const keys = wanted.split('\n');
+      setSpecs((s) => ({ ...s, ...Object.fromEntries(keys.map((k) => [k, null])) }));
+      for (const k of keys) {
+        const [jobId] = k.split('|');
+        fetch(`/api/pos/spec?${new URLSearchParams({ jobId, supplierId, description })}`)
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+          .catch((): SpecSuggestion => ({ spec: '', from: '', warning: 'Could not read the router' }))
+          .then((found: SpecSuggestion) => setSpecs((s) => ({ ...s, [k]: found })));
+      }
+    }, 350);
+    return () => clearTimeout(t);
+    // supplierId / description are part of `wanted`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
+
+  const specFor = (l: FormLine) => {
+    const k = keyOf(l);
+    return k ? specs[k] : undefined;
+  };
+  useEffect(() => {
+    apply(specFor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [specs, supplierId, description, draft?.lines]);
+  return specFor;
+}
 
 const emptyLine = (date: string): PoLine => ({ date, units: 1, prodDescrip: '', spec: '', rev: '', partNumber: '', unitPrice: null, wo: '' });
 
@@ -200,10 +285,25 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
   const deptName = (id: string) => departments.find((d) => d.id === id)?.name ?? '';
   const jobFor = (wo: string) => jobs.find((j) => !j.shipped && (j.jobNumber ?? '').replace(/\D/g, '') === wo);
 
+  // Puts the router's SPEC on the lines that are waiting for it.
+  const specFor = useRouterSpecs(draft, (found) =>
+    setDraft((d) => {
+      if (!d) return d;
+      let changed = false;
+      const lines = d.lines.map((l) => {
+        const s = l.specTyped || !isFree(l, 'spec') ? undefined : found(l);
+        if (!s || (l.spec ?? '') === s.spec) return l;
+        changed = true;
+        return { ...l, spec: s.spec, auto: { ...l.auto, spec: s.spec } };
+      });
+      return changed ? { ...d, lines } : d;
+    })
+  );
+
   if (!poId) return null;
 
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
-  const setLine = (i: number, patch: Partial<PoLine>) =>
+  const setLine = (i: number, patch: Partial<FormLine>) =>
     setDraft((d) => (d ? { ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) } : d));
 
   // Picking who received it stamps today (ACTIVE is left to OPEN // CLOSE).
@@ -535,6 +635,9 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
               jobFor={jobFor}
               deptName={deptName}
               jobs={jobs}
+              // On material / tooling POs PROD_DESCRIP is the size bought, not the part.
+              withName={kind !== 'none' || !draft.description.trim()}
+              specFor={specFor}
             />
 
             {/* Board moves this PO made */}
@@ -725,6 +828,26 @@ function GrowText({ value, onChange, className, placeholder }: { value: string; 
   );
 }
 
+/** Where the SPEC the form filled in came from. */
+function SpecSource({ found }: { found: SpecSuggestion | null | undefined }) {
+  if (found === undefined) return null;
+  if (found === null) {
+    return (
+      <span className="flex items-center gap-1 text-[9px] mt-0.5 text-muted-foreground">
+        <Loader2 size={9} className="animate-spin" /> Reading router…
+      </span>
+    );
+  }
+  const source = { router: 'from router', part: `same part, PO ${found.poNumber}`, usual: 'usual for this customer, please check', '': '' }[found.from];
+  const check = found.warning || (found.from ? '' : 'No spec found on the router');
+  return (
+    <span className="block text-[9px] mt-0.5">
+      {source && <span className={found.from === 'usual' ? 'font-semibold text-amber-900' : 'text-green-600'}>● {source}</span>}
+      {check && <span className="font-semibold text-amber-900">{source ? ' · ' : ''}⚠ {check}</span>}
+    </span>
+  );
+}
+
 function LinesTable({
   lines,
   setLine,
@@ -733,32 +856,34 @@ function LinesTable({
   jobFor,
   deptName,
   jobs,
+  withName,
+  specFor,
 }: {
-  lines: PoLine[];
-  setLine: (i: number, patch: Partial<PoLine>) => void;
+  lines: FormLine[];
+  setLine: (i: number, patch: Partial<FormLine>) => void;
   onAdd: () => void;
   onRemove: (i: number) => void;
   jobFor: (wo: string) => Job | undefined;
   deptName: (id: string) => string;
   jobs: Job[];
+  withName: boolean;
+  specFor: (l: FormLine) => SpecSuggestion | null | undefined;
 }) {
-  // Picking a job fills PART# / REV and links the line to its WO (JOB#);
-  // what was bought before for that part fills PROD_DESCRIP / SPEC if empty.
-  const pickJob = (i: number, l: PoLine, job: Job, prints: PrintRef[]) => {
-    const part = splitRev(job.partNumber);
-    const dwg = splitRev(job.dwgNumber);
+  // Typing the WO (JOB#) of a job on the board fills the rest of its line.
+  const typeWo = (i: number, l: FormLine, wo: string) => {
+    const job = jobFor(wo.replace(/\D/g, ''));
+    setLine(i, { ...(job ? fillFromJob(l, job, withName) : clearFromJob(l)), wo });
+  };
+  // Picking the job from the PART# search does the same, and links its WO;
+  // what was bought before for that part names it.
+  const pickJob = (i: number, l: FormLine, job: Job, prints: PrintRef[]) => {
     const past = printForJob(job, prints);
-    setLine(i, {
-      partNumber: part.base || dwg.base,
-      rev: part.rev || dwg.rev || past?.rev || l.rev || '',
-      wo: woOf(job),
-      prodDescrip: l.prodDescrip || past?.prodDescrip || job.name || '',
-      spec: l.spec || past?.spec || '',
-    });
+    const filled = fillFromJob({ ...l, partNumber: '' }, job, withName);
+    setLine(i, { ...filled, wo: woOf(job), prodDescrip: l.prodDescrip || past?.prodDescrip || filled.prodDescrip || job.name || '' });
   };
   // Picking a past-PO print fills the line and links it to the job on the
   // board with that part / drawing, when there is one.
-  const pickPrint = (i: number, l: PoLine, p: PrintRef) => {
+  const pickPrint = (i: number, l: FormLine, p: PrintRef) => {
     const job = jobForPrint(jobs, p);
     setLine(i, {
       partNumber: p.partNumber || p.partDwg,
@@ -779,12 +904,12 @@ function LinesTable({
           <thead className="bg-muted/50">
             <tr>
               <th className={th} style={{ width: 92 }}>Line</th>
+              <th className={th} style={{ width: 110 }}>WO</th>
               <th className={th} style={{ width: 64 }}>Units</th>
               <th className={th}>PROD_DESCRIP</th>
               <th className={th}>SPEC</th>
               <th className={th} style={{ width: 70 }}>REV *</th>
               <th className={th} style={{ width: 150 }}>PART#</th>
-              <th className={th} style={{ width: 110 }}>WO</th>
               <th className={th} style={{ width: 96 }}>Unit Price</th>
               <th className={`${th} text-right`} style={{ width: 90 }}>Subtotal</th>
               <th style={{ width: 32 }} />
@@ -797,6 +922,19 @@ function LinesTable({
               return (
                 <tr key={i} className="border-t border-border align-top">
                   <td className="p-1 pt-2 text-xs font-semibold text-muted-foreground whitespace-nowrap">Line Item {i + 1}</td>
+                  <td className="p-1">
+                    <input
+                      className={`${cell} font-semibold`}
+                      placeholder="JOB#"
+                      value={l.wo ?? ''}
+                      onChange={(e) => typeWo(i, l, e.target.value)}
+                    />
+                    {wo && (
+                      <span className={`block text-[9px] mt-0.5 ${job ? 'text-green-600' : 'text-muted-foreground'}`}>
+                        {job ? `● ${deptName(job.departmentId)}` : 'not on board'}
+                      </span>
+                    )}
+                  </td>
                   <td className="p-1"><NumberInput className={cell} value={l.units} onChange={(units) => setLine(i, { units })} /></td>
                   <td className="p-1"><GrowText className={grow} value={l.prodDescrip ?? ''} onChange={(v) => setLine(i, { prodDescrip: v })} /></td>
                   <td className="p-1">
@@ -804,8 +942,9 @@ function LinesTable({
                       className={`${grow} ${!l.spec && (l.prodDescrip || l.wo) ? 'border-amber-500' : ''}`}
                       placeholder={l.prodDescrip || l.wo ? 'PLEASE ADD SPEC' : ''}
                       value={l.spec ?? ''}
-                      onChange={(v) => setLine(i, { spec: v })}
+                      onChange={(v) => setLine(i, { spec: v, specTyped: true })}
                     />
+                    {!l.specTyped && <SpecSource found={specFor(l)} />}
                   </td>
                   <td className="p-1">
                     <input
@@ -827,27 +966,6 @@ function LinesTable({
                       onPickJob={(job, prints) => pickJob(i, l, job, prints)}
                       onPickPrint={(p) => pickPrint(i, l, p)}
                     />
-                  </td>
-                  <td className="p-1">
-                    <input
-                      className={`${cell} font-semibold`}
-                      value={l.wo ?? ''}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        const j = jobFor(v.replace(/\D/g, ''));
-                        // A WO that's on the board fills an empty PART# / REV.
-                        if (j && !String(l.partNumber ?? '').trim()) {
-                          const part = splitRev(j.partNumber);
-                          const dwg = splitRev(j.dwgNumber);
-                          setLine(i, { wo: v, partNumber: part.base || dwg.base, rev: l.rev || part.rev || dwg.rev || '' });
-                        } else setLine(i, { wo: v });
-                      }}
-                    />
-                    {wo && (
-                      <span className={`block text-[9px] mt-0.5 ${job ? 'text-green-600' : 'text-muted-foreground'}`}>
-                        {job ? `● ${deptName(job.departmentId)}` : 'not on board'}
-                      </span>
-                    )}
                   </td>
                   <td className="p-1"><NumberInput className={cell} value={l.unitPrice} onChange={(unitPrice) => setLine(i, { unitPrice })} /></td>
                   <td className="p-1 text-right text-xs tabular-nums pt-2.5">{money(lineSubtotal(l))}</td>

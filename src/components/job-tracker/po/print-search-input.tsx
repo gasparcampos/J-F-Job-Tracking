@@ -5,16 +5,10 @@ import { createPortal } from 'react-dom';
 import { FileText, Loader2, Wrench } from 'lucide-react';
 import type { Job } from '@/types';
 import type { PrintRef } from '@/lib/po-db';
+import { splitRev } from '@/lib/po-spec';
 
 /** Upper-case, letters and digits only: "640-778-00 REV 2" -> "64077800REV2". */
 export const printKey = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-
-/** "K15-533-00 REV NONE" -> { base: "K15-533-00", rev: "NONE" }. */
-export function splitRev(v: string | undefined): { base: string; rev: string } {
-  const s = String(v ?? '').trim();
-  const m = /^(.*?)\s*\bREV\.?\s*([A-Z0-9-]+)\s*$/i.exec(s);
-  return m ? { base: m[1].trim(), rev: m[2].toUpperCase() } : { base: s, rev: '' };
-}
 
 export const woOf = (j: Job) => String(j.jobNumber ?? '').replace(/\D/g, '');
 
