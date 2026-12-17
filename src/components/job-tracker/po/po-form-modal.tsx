@@ -78,8 +78,9 @@ type FormLine = PoLine & {
   jobId?: string;
   /** What the form filled in by itself: still replaceable until it's edited. */
   auto?: Partial<PoLine>;
-  /** SPEC was edited by hand: leave it alone. */
+  /** SPEC / REV was edited by hand: leave it alone. */
   specTyped?: boolean;
+  revTyped?: boolean;
 };
 
 type Draft = Omit<PurchaseOrder, 'id' | 'poNumber' | 'createdAt' | 'updatedAt' | 'source' | 'workOrders' | 'total' | 'lines'> & {
@@ -95,21 +96,22 @@ const isFree = (l: FormLine, k: 'partNumber' | 'rev' | 'prodDescrip' | 'spec') =
 /**
  * Fills a line from its job: PART#, REV (that number's revision, or N/A) and
  * the part name. Material is bought by the drawing, so those POs get the DWG#
- * (and no name: PROD_DESCRIP is the size bought); outside services and NDE get
- * the part number.
+ * and no name (PROD_DESCRIP is the size bought), and their REV is the material
+ * spec's, which comes with the SPEC. Outside services and NDE get the part number.
  */
 function fillFromJob(l: FormLine, job: Job, material: boolean): FormLine {
   const [first, second] = material ? [job.dwgNumber, job.partNumber] : [job.partNumber, job.dwgNumber];
   const number = splitRev(first).base ? first : second;
   const auto: Partial<PoLine> = {
     partNumber: splitRev(number).base,
-    rev: partRev(number),
+    rev: material ? '' : partRev(number),
     prodDescrip: material ? '' : (job.name ?? '').trim(),
     spec: l.jobId === job.id ? l.auto?.spec : undefined,
   };
   const next: FormLine = { ...l, jobId: job.id, auto };
   if (l.jobId !== job.id && isFree(l, 'spec')) Object.assign(next, { spec: '', specTyped: false });
   if (isFree(l, 'partNumber')) next.partNumber = auto.partNumber;
+  if (l.jobId !== job.id && isFree(l, 'rev')) next.revTyped = false;
   if (isFree(l, 'rev')) next.rev = auto.rev;
   if (isFree(l, 'prodDescrip')) next.prodDescrip = auto.prodDescrip;
   return next;
@@ -118,7 +120,7 @@ function fillFromJob(l: FormLine, job: Job, material: boolean): FormLine {
 /** The WO no longer matches a job: take back what the form filled in. */
 function clearFromJob(l: FormLine): FormLine {
   if (!l.jobId) return l;
-  const next: FormLine = { ...l, jobId: undefined, auto: undefined, specTyped: false };
+  const next: FormLine = { ...l, jobId: undefined, auto: undefined, specTyped: false, revTyped: false };
   for (const k of ['partNumber', 'rev', 'prodDescrip', 'spec'] as const) if (isFree(l, k)) next[k] = '';
   return next;
 }
@@ -127,13 +129,15 @@ function clearFromJob(l: FormLine): FormLine {
  * SPEC of the lines whose WO was just typed, read from the job's router for
  * this supplier / description (see po-spec.ts). Returns each line's result;
  * null while it's being read, undefined when there's nothing to look up.
+ * On material POs the REV comes with it.
  */
-function useRouterSpecs(draft: Draft | null, apply: (found: (l: FormLine) => SpecSuggestion | null | undefined) => void) {
+function useRouterSpecs(draft: Draft | null, material: boolean, apply: (found: (l: FormLine) => SpecSuggestion | null | undefined) => void) {
   const [specs, setSpecs] = useState<Record<string, SpecSuggestion | null>>({});
   const supplierId = draft?.supplierId ?? '';
   const description = draft?.description.trim() ?? '';
   const keyOf = (l: FormLine) => (l.jobId && supplierId ? `${l.jobId}|${supplierId}|${description}` : '');
-  const wanted = [...new Set((draft?.lines ?? []).filter((l) => !l.specTyped && isFree(l, 'spec')).map(keyOf))]
+  const waiting = (l: FormLine) => (!l.specTyped && isFree(l, 'spec')) || (material && !l.revTyped && isFree(l, 'rev'));
+  const wanted = [...new Set((draft?.lines ?? []).filter(waiting).map(keyOf))]
     .filter((k) => k && !(k in specs))
     .join('\n');
 
@@ -308,18 +312,22 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [material]);
 
-  // Puts the router's SPEC on the lines that are waiting for it. Until it's
-  // read they stay blank, so the last supplier's spec can't be saved by mistake.
-  const specFor = useRouterSpecs(draft, (found) =>
+  // Puts the router's SPEC (and the material's REV) on the lines that are
+  // waiting for it. Until it's read they stay blank, so the last supplier's
+  // spec can't be saved by mistake.
+  const specFor = useRouterSpecs(draft, material, (found) =>
     setDraft((d) => {
       if (!d) return d;
       let changed = false;
       const lines = d.lines.map((l) => {
-        if (!l.jobId || l.specTyped || !isFree(l, 'spec')) return l;
-        const spec = found(l)?.spec ?? '';
-        if ((l.spec ?? '') === spec) return l;
+        if (!l.jobId) return l;
+        const s = found(l);
+        const fill: Partial<PoLine> = {};
+        if (!l.specTyped && isFree(l, 'spec')) fill.spec = s?.spec ?? '';
+        if (material && !l.revTyped && isFree(l, 'rev')) fill.rev = s?.rev ?? '';
+        if ((['spec', 'rev'] as const).every((k) => fill[k] === undefined || fill[k] === (l[k] ?? ''))) return l;
         changed = true;
-        return { ...l, spec, auto: { ...l.auto, spec } };
+        return { ...l, ...fill, auto: { ...l.auto, ...fill } };
       });
       return changed ? { ...d, lines } : d;
     })
@@ -910,8 +918,14 @@ function LinesTable({
   // board with that part / drawing, when there is one.
   const pickPrint = (i: number, l: FormLine, p: PrintRef) => {
     const job = jobForPrint(jobs, p);
+    // Material: the job gives the DWG#, and its router the SPEC and REV (the
+    // past PO may be a coating one).
+    if (material && job && (!l.wo || l.wo.replace(/\D/g, '') === woOf(job))) {
+      const filled = fillFromJob({ ...l, partNumber: '' }, job, material);
+      return setLine(i, { ...filled, wo: woOf(job), prodDescrip: l.prodDescrip || p.prodDescrip });
+    }
     setLine(i, {
-      partNumber: (material && splitRev(job?.dwgNumber).base) || p.partNumber || p.partDwg,
+      partNumber: p.partNumber || p.partDwg,
       rev: p.rev || l.rev || splitRev(job?.partNumber).rev || splitRev(job?.dwgNumber).rev || '',
       prodDescrip: l.prodDescrip || p.prodDescrip,
       spec: l.spec || p.spec,
@@ -976,7 +990,7 @@ function LinesTable({
                       className={`${cell} ${!String(l.rev ?? '').trim() && (l.prodDescrip || l.spec || l.partNumber || l.wo || l.unitPrice != null) ? 'border-red-500! bg-red-100! placeholder:text-red-500' : ''}`}
                       placeholder="REV"
                       value={l.rev ?? ''}
-                      onChange={(e) => setLine(i, { rev: e.target.value })}
+                      onChange={(e) => setLine(i, { rev: e.target.value, revTyped: true })}
                     />
                   </td>
                   <td className="p-1">

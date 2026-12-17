@@ -7,6 +7,9 @@
  * gets for that customer. When none of those is sure it stays blank, because a
  * wrong spec gets the parts coated wrong.
  *
+ * REV is the part number's revision, except on material POs: there it's the
+ * material spec's ("ES-MA-12-5 REV L: 316L SS" -> SPEC ES-MA-12-5, REV L).
+ *
  * Pure (no reads or writes).
  */
 
@@ -19,6 +22,8 @@ export interface SpecUse {
   spec: string;
   process: Process;
   codes: string[];
+  /** The line's REV; '' for N/A. */
+  rev: string;
 }
 
 export type Brand = 'BAKER' | 'HALLIBURTON' | '';
@@ -39,6 +44,8 @@ export interface SpecSuggestion {
   from: 'router' | 'part' | 'usual' | '';
   /** The past PO it was copied from (from = 'part'). */
   poNumber?: number;
+  /** Material only: the material spec's revision ('' = not known). */
+  rev?: string;
   /** Something to look at: "Router says NO NDE". */
   warning?: string;
 }
@@ -57,7 +64,7 @@ export function splitRev(v: string | undefined): { base: string; rev: string } {
   return m ? { base: m[1].trim(), rev: m[2].toUpperCase() } : { base: s, rev: '' };
 }
 
-/** REV of a PO line: the revision written on the PART#, else N/A. */
+/** REV of a service PO line: the revision written on the PART#, else N/A. */
 export function partRev(partNumber: string | undefined): string {
   const { rev } = splitRev(partNumber);
   return rev && rev !== 'NONE' ? rev : 'N/A';
@@ -141,9 +148,12 @@ const sameMaterial = (spec: string, routerText: string) =>
   MATERIAL_TEXT_RE.test(spec) && (spec.slice(spec.indexOf('(')).match(/\d+/g) ?? []).every((n) => routerText.includes(n));
 const JUNK_RE = /^(here|returned|return|test\s*pc|credit card|paid|scrap|shipping|n\/?a$)/i;
 
+/** A REV as typed -> "U"; N/A, NONE and anything that isn't a revision -> ''. */
+const cleanRev = (v: unknown) => /^(?:REV\.?\s*)?([A-Z]{1,2}|\d{1,2})$/.exec(String(v ?? '').trim().toUpperCase())?.[1] ?? '';
+
 export function specUse(
   po: { poNumber: number; supplierId: string; description: string },
-  line: { partNumber?: string; spec?: string }
+  line: { partNumber?: string; spec?: string; rev?: string }
 ): SpecUse | null {
   const spec = String(line.spec ?? '').replace(/\s+/g, ' ').trim();
   if (!spec || JUNK_RE.test(spec)) return null;
@@ -155,6 +165,7 @@ export function specUse(
     spec,
     process: OTHER_TEST_RE.test(spec) ? '' : processOf(spec) || processOf(po.description),
     codes: codesOf(spec),
+    rev: cleanRev(line.rev),
   };
 }
 
@@ -249,6 +260,23 @@ function currentText(uses: SpecUse[], spec: string): string {
   return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? spec;
 }
 
+/**
+ * REV of a material line: the router's revision of that material spec, else the
+ * one on the last PO that bought it. A past PO that says otherwise is worth a
+ * look: it's one scanned letter.
+ */
+function materialRev(history: SpecUse[], spec: string, router: RouterSpec): Pick<SpecSuggestion, 'rev' | 'warning'> {
+  const codes = codesOf(spec);
+  if (!spec) return { rev: '' };
+  // Copied from a past PO with no spec number ("1/8\" Virgin PEEK (Sheet)"): its REV too.
+  if (!codes.length) return { rev: history.find((u) => u.spec === spec)?.rev || 'N/A' };
+  if (codes.length > 1) return { rev: '' };
+  const last = history.find((u) => u.process === 'material' && u.rev && sameCodes(u.codes, codes));
+  const rev = cleanRev(router.revs.get(codes[0]));
+  if (!rev) return last ? { rev: last.rev, warning: `REV from PO ${last.poNumber}, please check` } : { rev: '', warning: 'No REV on the router' };
+  return last && last.rev !== rev ? { rev, warning: `PO ${last.poNumber} had REV ${last.rev}` } : { rev };
+}
+
 /** `history`: past lines with a SPEC, newest PO first. */
 export function suggestSpec(history: SpecUse[], q: SpecQuery): SpecSuggestion {
   const atSupplier = history.filter((u) => u.supplierId === q.supplierId);
@@ -259,7 +287,8 @@ export function suggestSpec(history: SpecUse[], q: SpecQuery): SpecSuggestion {
     for (const u of atSupplier.slice(0, RECENT)) count.set(u.process, (count.get(u.process) ?? 0) + 1);
     process = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
   }
-  if (!process) return { spec: '', from: '' };
+  // Tooling and supplies have no revision.
+  if (!process) return { spec: '', from: '', ...(/TOOL|SUPPL(Y|I)/i.test(q.description) ? { rev: 'N/A' } : {}) };
 
   const sameProcess = (u: SpecUse) => u.process === process || (process === 'nde' && isNde(u.process));
   // Material specs belong to the part, whoever sells it; services to the supplier.
@@ -268,6 +297,11 @@ export function suggestSpec(history: SpecUse[], q: SpecQuery): SpecSuggestion {
   const samePart = uses.filter((u) => u.partKey && keys.includes(u.partKey));
 
   const router = routerSpec(q.router, process);
+  const withRev = (s: SpecSuggestion): SpecSuggestion => {
+    if (process !== 'material') return s;
+    const { rev, warning } = materialRev(history, s.spec, router);
+    return { ...s, rev, warning: [s.warning, warning].filter(Boolean).join(' · ') || undefined };
+  };
   if (router.no) {
     return { spec: '', from: '', warning: isNde(process) ? 'Router says NO NDE' : 'Router says NO COATING / NO O.S' };
   }
@@ -279,7 +313,7 @@ export function suggestSpec(history: SpecUse[], q: SpecQuery): SpecSuggestion {
     // A number no PO ever had is most likely a bad scan ("ES-C-8" for
     // "ES-C-82"): the same part's last PO is safer when there is one.
     if (misread.length && samePart.length) {
-      return { spec: currentText(uses, samePart[0].spec), from: 'part', poNumber: samePart[0].poNumber, warning: `Check the router: ${misread.join(', ')}` };
+      return withRev({ spec: currentText(uses, samePart[0].spec), from: 'part', poNumber: samePart[0].poNumber, warning: `Check the router: ${misread.join(', ')}` });
     }
     // How much of the part gets coated changes ("COAT 100%", "PER PRINT"), so
     // that wording is only reused from the same part or when POs agree on it.
@@ -293,20 +327,21 @@ export function suggestSpec(history: SpecUse[], q: SpecQuery): SpecSuggestion {
     const base = worded
       ? currentText(uses, worded.spec)
       : codesText(router.revs) + (router.label ? ` - ${router.label}` : '');
-    // Material POs leave the revision out; the rest carry the router's.
+    // Material POs carry the revision in REV, not in the SPEC (unless there are
+    // two specs on the line); the rest carry the router's.
     const spec =
-      process === 'material' && worded
-        ? worded.spec
+      process === 'material' && (worded || codes.length === 1)
+        ? (worded?.spec ?? codes[0])
         : base.replace(codeRevRe(), (_m, code: string, _r: string | undefined, rev: string | undefined) => {
             const c = canonical(code);
             const r = router.revs.get(c) || rev;
             return r ? `${c} REV ${r.toUpperCase()}` : c;
           });
-    return { spec, from: 'router', ...(misread.length ? { warning: `Check the router: ${misread.join(', ')}` } : {}) };
+    return withRev({ spec, from: 'router', ...(misread.length ? { warning: `Check the router: ${misread.join(', ')}` } : {}) });
   }
 
   if (samePart.length) {
-    return { spec: currentText(uses, samePart[0].spec), from: 'part', poNumber: samePart[0].poNumber };
+    return withRev({ spec: currentText(uses, samePart[0].spec), from: 'part', poNumber: samePart[0].poNumber });
   }
   // The router was read and doesn't have this service: don't guess. Drilling
   // sizes and materials change with every part, so there's no "usual" one.
