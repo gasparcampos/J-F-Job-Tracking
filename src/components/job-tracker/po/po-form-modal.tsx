@@ -76,6 +76,10 @@ function Row({ label, labelClass = '', children }: { label: string; labelClass?:
 type FormLine = PoLine & {
   /** The board job its WO matched, while this form is open. */
   jobId?: string;
+  /** PART# was typed or picked here: on material POs it finds the SPEC without a WO. */
+  byPrint?: boolean;
+  /** WO was typed here (it may be a print number, see isPrintNo). */
+  woTyped?: boolean;
   /** What the form filled in by itself: still replaceable until it's edited. */
   auto?: Partial<PoLine>;
   /** SPEC / REV was edited by hand: leave it alone. */
@@ -125,17 +129,42 @@ function clearFromJob(l: FormLine): FormLine {
   return next;
 }
 
+/** "K15-617-00", "D01276407": a print number in the WO column, not JOB#s ("43912, 43913"). */
+const isPrintNo = (wo: string | undefined) => {
+  const s = String(wo ?? '').trim();
+  return /\d/.test(s) && printKey(s).length >= 4 && /[A-Z.-]|\d{7}/i.test(s) && !/^\d{4,6}(\D+\d{4,6})*$/.test(s);
+};
+
+/** Material ordered before there's a WO: its print number goes in WO, and is the PART# too. */
+function fillFromPrint(l: FormLine, material: boolean): FormLine {
+  const print = material && isPrintNo(l.wo) ? String(l.wo).trim() : '';
+  if (!isFree(l, 'partNumber') || (!print && !l.auto?.partNumber)) return l;
+  return { ...l, partNumber: print, byPrint: true, auto: { ...l.auto, partNumber: print } };
+}
+
 /**
  * SPEC of the lines whose WO was just typed, read from the job's router for
  * this supplier / description (see po-spec.ts). Returns each line's result;
  * null while it's being read, undefined when there's nothing to look up.
- * On material POs the REV comes with it.
+ * On material POs the REV comes with it, and since material is often ordered
+ * before there's a WO, the print number (or a SPEC typed by hand) is enough.
  */
 function useRouterSpecs(draft: Draft | null, material: boolean, apply: (found: (l: FormLine) => SpecSuggestion | null | undefined) => void) {
   const [specs, setSpecs] = useState<Record<string, SpecSuggestion | null>>({});
   const supplierId = draft?.supplierId ?? '';
   const description = draft?.description.trim() ?? '';
-  const keyOf = (l: FormLine) => (l.jobId && supplierId ? `${l.jobId}|${supplierId}|${description}` : '');
+  /** The question for a line, as the API's parameters; '' when there's none. */
+  const keyOf = (l: FormLine) => {
+    const typed = material && !isFree(l, 'spec') ? (l.spec ?? '').trim() : '';
+    const print = !l.jobId && material && l.byPrint ? (l.partNumber ?? '').trim() : '';
+    if (l.jobId ? !supplierId && !material : !print && !(typed && l.specTyped)) return '';
+    return String(
+      new URLSearchParams({
+        ...(l.jobId ? { jobId: l.jobId } : { print }),
+        ...(typed ? { spec: typed } : { supplierId, description }),
+      })
+    );
+  };
   const waiting = (l: FormLine) => (!l.specTyped && isFree(l, 'spec')) || (material && !l.revTyped && isFree(l, 'rev'));
   const wanted = [...new Set((draft?.lines ?? []).filter(waiting).map(keyOf))]
     .filter((k) => k && !(k in specs))
@@ -148,8 +177,7 @@ function useRouterSpecs(draft: Draft | null, material: boolean, apply: (found: (
       const keys = wanted.split('\n');
       setSpecs((s) => ({ ...s, ...Object.fromEntries(keys.map((k) => [k, null])) }));
       for (const k of keys) {
-        const [jobId] = k.split('|');
-        fetch(`/api/pos/spec?${new URLSearchParams({ jobId, supplierId, description })}`)
+        fetch(`/api/pos/spec?${k}`)
           .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
           .catch((): SpecSuggestion => ({ spec: '', from: '', warning: 'Could not read the router' }))
           .then((found: SpecSuggestion) => setSpecs((s) => ({ ...s, [k]: found })));
@@ -301,10 +329,10 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
   // lines already filled from their job switch between DWG# and PART#.
   useEffect(() => {
     setDraft((d) => {
-      if (!d?.lines.some((l) => l.jobId)) return d;
+      if (!d?.lines.some((l) => l.jobId || l.woTyped)) return d;
       const lines = d.lines.map((l) => {
         const job = l.jobId ? jobs.find((j) => j.id === l.jobId) : undefined;
-        return job ? fillFromJob(l, job, material) : l;
+        return job ? fillFromJob(l, job, material) : l.woTyped && !l.jobId ? fillFromPrint(l, material) : l;
       });
       return { ...d, lines };
     });
@@ -320,11 +348,12 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
       if (!d) return d;
       let changed = false;
       const lines = d.lines.map((l) => {
-        if (!l.jobId) return l;
+        if (!l.jobId && !l.byPrint && !l.specTyped) return l;
         const s = found(l);
         const fill: Partial<PoLine> = {};
         if (!l.specTyped && isFree(l, 'spec')) fill.spec = s?.spec ?? '';
-        if (material && !l.revTyped && isFree(l, 'rev')) fill.rev = s?.rev ?? '';
+        // (Without a job, a REV left from when this was a material PO goes away.)
+        if ((material || !l.jobId) && !l.revTyped && isFree(l, 'rev')) fill.rev = (material && s?.rev) || '';
         if ((['spec', 'rev'] as const).every((k) => fill[k] === undefined || fill[k] === (l[k] ?? ''))) return l;
         changed = true;
         return { ...l, ...fill, auto: { ...l.auto, ...fill } };
@@ -870,7 +899,13 @@ function SpecSource({ found }: { found: SpecSuggestion | null | undefined }) {
       </span>
     );
   }
-  const source = { router: 'from router', part: `same part, PO ${found.poNumber}`, usual: 'usual for this customer, please check', '': '' }[found.from];
+  const source = {
+    router: found.job ? `from router of JOB# ${found.job}` : 'from router',
+    part: `same part, PO ${found.poNumber}`,
+    usual: 'usual for this customer, please check',
+    typed: '',
+    '': '',
+  }[found.from];
   const check = found.warning || (found.from ? '' : 'No spec found on the router');
   return (
     <span className="block text-[9px] mt-0.5">
@@ -902,10 +937,11 @@ function LinesTable({
   material: boolean;
   specFor: (l: FormLine) => SpecSuggestion | null | undefined;
 }) {
-  // Typing the WO (JOB#) of a job on the board fills the rest of its line.
+  // Typing the WO (JOB#) of a job on the board fills the rest of its line; on
+  // material POs a print number does too.
   const typeWo = (i: number, l: FormLine, wo: string) => {
     const job = jobFor(wo.replace(/\D/g, ''));
-    setLine(i, { ...(job ? fillFromJob(l, job, material) : clearFromJob(l)), wo });
+    setLine(i, job ? { ...fillFromJob(l, job, material), wo } : fillFromPrint({ ...clearFromJob(l), wo, woTyped: true }, material));
   };
   // Picking the job from the PART# search does the same, and links its WO;
   // what was bought before for that part names it.
@@ -923,6 +959,9 @@ function LinesTable({
     if (material && job && (!l.wo || l.wo.replace(/\D/g, '') === woOf(job))) {
       const filled = fillFromJob({ ...l, partNumber: '' }, job, material);
       return setLine(i, { ...filled, wo: woOf(job), prodDescrip: l.prodDescrip || p.prodDescrip });
+    }
+    if (material) {
+      return setLine(i, { partNumber: p.partNumber || p.partDwg, prodDescrip: l.prodDescrip || p.prodDescrip, byPrint: true });
     }
     setLine(i, {
       partNumber: p.partNumber || p.partDwg,
@@ -970,7 +1009,7 @@ function LinesTable({
                     />
                     {wo && (
                       <span className={`block text-[9px] mt-0.5 ${job ? 'text-green-600' : 'text-muted-foreground'}`}>
-                        {job ? `● ${deptName(job.departmentId)}` : 'not on board'}
+                        {job ? `● ${deptName(job.departmentId)}` : material && isPrintNo(l.wo) ? 'print#, no WO yet' : 'not on board'}
                       </span>
                     )}
                   </td>
@@ -983,7 +1022,7 @@ function LinesTable({
                       value={l.spec ?? ''}
                       onChange={(v) => setLine(i, { spec: v, specTyped: true })}
                     />
-                    {!l.specTyped && <SpecSource found={specFor(l)} />}
+                    {(!l.specTyped || (material && !l.revTyped)) && <SpecSource found={specFor(l)} />}
                   </td>
                   <td className="p-1">
                     <input
@@ -999,7 +1038,7 @@ function LinesTable({
                       className={cell}
                       placeholder="Part# / DWG#"
                       value={l.partNumber ?? ''}
-                      onChange={(v) => setLine(i, { partNumber: v })}
+                      onChange={(v) => setLine(i, { partNumber: v, byPrint: true })}
                       jobs={jobs}
                       deptName={deptName}
                       onPickJob={(job, prints) => pickJob(i, l, job, prints)}

@@ -9,6 +9,8 @@
  *
  * REV is the part number's revision, except on material POs: there it's the
  * material spec's ("ES-MA-12-5 REV L: 316L SS" -> SPEC ES-MA-12-5, REV L).
+ * Material is often ordered before there's a work order; then the print number
+ * alone finds both.
  *
  * Pure (no reads or writes).
  */
@@ -41,7 +43,10 @@ export interface SpecQuery {
 
 export interface SpecSuggestion {
   spec: string;
-  from: 'router' | 'part' | 'usual' | '';
+  /** 'typed': the SPEC was written by hand, only its REV was looked up. */
+  from: 'router' | 'part' | 'usual' | 'typed' | '';
+  /** JOB# of the router, when the line has no WO (from = 'router'). */
+  job?: string;
   /** The past PO it was copied from (from = 'part'). */
   poNumber?: number;
   /** Material only: the material spec's revision ('' = not known). */
@@ -68,6 +73,12 @@ export function splitRev(v: string | undefined): { base: string; rev: string } {
 export function partRev(partNumber: string | undefined): string {
   const { rev } = splitRev(partNumber);
   return rev && rev !== 'NONE' ? rev : 'N/A';
+}
+
+/** Does one of these DWG# / PART# mean the same print, whatever the revision? */
+export function samePrint(print: string, ...numbers: (string | undefined)[]): boolean {
+  const k = partKeyOf(print);
+  return k.length >= 4 && numbers.some((n) => partKeyOf(n) === k);
 }
 
 const partKeyOf = (v: string | undefined) => key(splitRev(v).base);
@@ -135,6 +146,8 @@ function processOf(text: string): Process {
   if (/\bND[ET]\b|TEST/.test(t)) return 'nde';
   if (/DRILL|\bHON(E|ING)\b|TREPAN|\bEDM\b|\bBOR(E|ING)\b/.test(t) && !codes.some((c) => COAT_CODE.test(c))) return 'machine';
   if (/HEAT\s*-?\s*TREAT|CARB(?!ON)|STRESS\s*-?\s*RELIE/.test(t) || codes.some((c) => HEAT_CODE.test(c))) return 'heat';
+  // "BMS S210 (13 CHROME 80K)" is a steel, not chrome plating.
+  if (codes.some((c) => MATERIAL_CODE.test(c)) && !codes.some((c) => COAT_CODE.test(c))) return 'material';
   if (/COAT|PHOSPHAT|PLAT(E|ING)|QPQ|MOLY|NITRID|ZINC|CHROME|XYLAN/.test(t) || codes.some((c) => COAT_CODE.test(c))) return 'coat';
   if (/\bRAW\b|MATERIAL/.test(t) || codes.some((c) => MATERIAL_CODE.test(c))) return 'material';
   return '';
@@ -151,6 +164,9 @@ const JUNK_RE = /^(here|returned|return|test\s*pc|credit card|paid|scrap|shippin
 /** A REV as typed -> "U"; N/A, NONE and anything that isn't a revision -> ''. */
 const cleanRev = (v: unknown) => /^(?:REV\.?\s*)?([A-Z]{1,2}|\d{1,2})$/.exec(String(v ?? '').trim().toUpperCase())?.[1] ?? '';
 
+/** The revision written in a SPEC with one spec number: "BMS-A136 REV N" -> "N". */
+const revInText = (spec: string) => (codesOf(spec).length === 1 ? cleanRev([...spec.matchAll(codeRevRe())][0]?.[3]) : '');
+
 export function specUse(
   po: { poNumber: number; supplierId: string; description: string },
   line: { partNumber?: string; spec?: string; rev?: string }
@@ -165,7 +181,7 @@ export function specUse(
     spec,
     process: OTHER_TEST_RE.test(spec) ? '' : processOf(spec) || processOf(po.description),
     codes: codesOf(spec),
-    rev: cleanRev(line.rev),
+    rev: cleanRev(line.rev) || revInText(spec),
   };
 }
 
@@ -260,6 +276,12 @@ function currentText(uses: SpecUse[], spec: string): string {
   return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? spec;
 }
 
+/** The SPEC was written by hand on a material PO: just its REV. */
+export function typedSpecRev(history: SpecUse[], spec: string, routerText: string): SpecSuggestion {
+  const own = revInText(spec);
+  return { spec, from: 'typed', ...(own ? { rev: own } : materialRev(history, spec, routerSpec(routerText, 'material'))) };
+}
+
 /**
  * REV of a material line: the router's revision of that material spec, else the
  * one on the last PO that bought it. A past PO that says otherwise is worth a
@@ -273,7 +295,7 @@ function materialRev(history: SpecUse[], spec: string, router: RouterSpec): Pick
   if (codes.length > 1) return { rev: '' };
   const last = history.find((u) => u.process === 'material' && u.rev && sameCodes(u.codes, codes));
   const rev = cleanRev(router.revs.get(codes[0]));
-  if (!rev) return last ? { rev: last.rev, warning: `REV from PO ${last.poNumber}, please check` } : { rev: '', warning: 'No REV on the router' };
+  if (!rev) return last ? { rev: last.rev, warning: `REV from PO ${last.poNumber}, please check` } : { rev: '', warning: `No REV found for ${codes[0]}` };
   return last && last.rev !== rev ? { rev, warning: `PO ${last.poNumber} had REV ${last.rev}` } : { rev };
 }
 
@@ -294,13 +316,21 @@ export function suggestSpec(history: SpecUse[], q: SpecQuery): SpecSuggestion {
   // Material specs belong to the part, whoever sells it; services to the supplier.
   const uses = (process === 'material' ? history : atSupplier).filter(sameProcess);
   const keys = [partKeyOf(q.partNumber), partKeyOf(q.dwgNumber)].filter((k) => k.length >= 4);
-  const samePart = uses.filter((u) => u.partKey && keys.includes(u.partKey));
+  let samePart = uses.filter((u) => u.partKey && keys.includes(u.partKey));
+  if (process === 'material') {
+    // Some material lines have the size in SPEC ("1.750 X 70\" L"), not a material.
+    const named = samePart.filter((u) => u.codes.length);
+    samePart = named.length ? named : samePart.filter((u) => /[A-Z]{3}|\b\d{4}\b/i.test(u.spec));
+  }
 
   const router = routerSpec(q.router, process);
   const withRev = (s: SpecSuggestion): SpecSuggestion => {
     if (process !== 'material') return s;
     const { rev, warning } = materialRev(history, s.spec, router);
-    return { ...s, rev, warning: [s.warning, warning].filter(Boolean).join(' · ') || undefined };
+    // One print, several materials (a bar and a ring of the same assembly).
+    const other = s.from === 'part' ? samePart.find((u) => !sameCodes(u.codes, samePart[0].codes)) : undefined;
+    const also = other && `PO ${other.poNumber} was ${other.codes.join(' & ') || other.spec}`;
+    return { ...s, rev, warning: [s.warning, also, warning].filter(Boolean).join(' · ') || undefined };
   };
   if (router.no) {
     return { spec: '', from: '', warning: isNde(process) ? 'Router says NO NDE' : 'Router says NO COATING / NO O.S' };
