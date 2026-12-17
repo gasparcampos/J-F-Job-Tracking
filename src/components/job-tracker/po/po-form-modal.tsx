@@ -92,13 +92,19 @@ const blank = (v: unknown) => !String(v ?? '').trim();
 /** Empty, or still what the form put there. */
 const isFree = (l: FormLine, k: 'partNumber' | 'rev' | 'prodDescrip' | 'spec') => blank(l[k]) || l[k] === l.auto?.[k];
 
-/** Fills a line from its job: PART#, REV (the part's revision, or N/A) and the part name. */
-function fillFromJob(l: FormLine, job: Job, withName: boolean): FormLine {
-  const part = splitRev(job.partNumber).base;
+/**
+ * Fills a line from its job: PART#, REV (that number's revision, or N/A) and
+ * the part name. Material is bought by the drawing, so those POs get the DWG#
+ * (and no name: PROD_DESCRIP is the size bought); outside services and NDE get
+ * the part number.
+ */
+function fillFromJob(l: FormLine, job: Job, material: boolean): FormLine {
+  const [first, second] = material ? [job.dwgNumber, job.partNumber] : [job.partNumber, job.dwgNumber];
+  const number = splitRev(first).base ? first : second;
   const auto: Partial<PoLine> = {
-    partNumber: part || splitRev(job.dwgNumber).base,
-    rev: partRev(part ? job.partNumber : job.dwgNumber),
-    prodDescrip: withName ? (job.name ?? '').trim() : '',
+    partNumber: splitRev(number).base,
+    rev: partRev(number),
+    prodDescrip: material ? '' : (job.name ?? '').trim(),
     spec: l.jobId === job.id ? l.auto?.spec : undefined,
   };
   const next: FormLine = { ...l, jobId: job.id, auto };
@@ -281,20 +287,39 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
 
   const supplier = useMemo(() => lookups.suppliers.find((s) => s.id === draft?.supplierId) ?? null, [lookups.suppliers, draft?.supplierId]);
   const kind = draft ? poKind(draft, supplier) : 'none';
+  // Material / tooling PO (until a supplier or Description says, it's a service).
+  const material = kind === 'none' && !!(draft?.supplierId || draft?.description.trim());
   const wos = useMemo(() => (draft ? workOrdersOf(draft.lines) : []), [draft]);
   const deptName = (id: string) => departments.find((d) => d.id === id)?.name ?? '';
   const jobFor = (wo: string) => jobs.find((j) => !j.shipped && (j.jobNumber ?? '').replace(/\D/g, '') === wo);
 
-  // Puts the router's SPEC on the lines that are waiting for it.
+  // The supplier or Description turned it into a material PO, or back: the
+  // lines already filled from their job switch between DWG# and PART#.
+  useEffect(() => {
+    setDraft((d) => {
+      if (!d?.lines.some((l) => l.jobId)) return d;
+      const lines = d.lines.map((l) => {
+        const job = l.jobId ? jobs.find((j) => j.id === l.jobId) : undefined;
+        return job ? fillFromJob(l, job, material) : l;
+      });
+      return { ...d, lines };
+    });
+    // Only when the kind of PO changes, not each time the board refreshes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [material]);
+
+  // Puts the router's SPEC on the lines that are waiting for it. Until it's
+  // read they stay blank, so the last supplier's spec can't be saved by mistake.
   const specFor = useRouterSpecs(draft, (found) =>
     setDraft((d) => {
       if (!d) return d;
       let changed = false;
       const lines = d.lines.map((l) => {
-        const s = l.specTyped || !isFree(l, 'spec') ? undefined : found(l);
-        if (!s || (l.spec ?? '') === s.spec) return l;
+        if (!l.jobId || l.specTyped || !isFree(l, 'spec')) return l;
+        const spec = found(l)?.spec ?? '';
+        if ((l.spec ?? '') === spec) return l;
         changed = true;
-        return { ...l, spec: s.spec, auto: { ...l.auto, spec: s.spec } };
+        return { ...l, spec, auto: { ...l.auto, spec } };
       });
       return changed ? { ...d, lines } : d;
     })
@@ -635,8 +660,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
               jobFor={jobFor}
               deptName={deptName}
               jobs={jobs}
-              // On material / tooling POs PROD_DESCRIP is the size bought, not the part.
-              withName={kind !== 'none' || !draft.description.trim()}
+              material={material}
               specFor={specFor}
             />
 
@@ -856,7 +880,7 @@ function LinesTable({
   jobFor,
   deptName,
   jobs,
-  withName,
+  material,
   specFor,
 }: {
   lines: FormLine[];
@@ -866,19 +890,20 @@ function LinesTable({
   jobFor: (wo: string) => Job | undefined;
   deptName: (id: string) => string;
   jobs: Job[];
-  withName: boolean;
+  /** Material PO: lines carry the DWG# instead of the PART#. */
+  material: boolean;
   specFor: (l: FormLine) => SpecSuggestion | null | undefined;
 }) {
   // Typing the WO (JOB#) of a job on the board fills the rest of its line.
   const typeWo = (i: number, l: FormLine, wo: string) => {
     const job = jobFor(wo.replace(/\D/g, ''));
-    setLine(i, { ...(job ? fillFromJob(l, job, withName) : clearFromJob(l)), wo });
+    setLine(i, { ...(job ? fillFromJob(l, job, material) : clearFromJob(l)), wo });
   };
   // Picking the job from the PART# search does the same, and links its WO;
   // what was bought before for that part names it.
   const pickJob = (i: number, l: FormLine, job: Job, prints: PrintRef[]) => {
     const past = printForJob(job, prints);
-    const filled = fillFromJob({ ...l, partNumber: '' }, job, withName);
+    const filled = fillFromJob({ ...l, partNumber: '' }, job, material);
     setLine(i, { ...filled, wo: woOf(job), prodDescrip: l.prodDescrip || past?.prodDescrip || filled.prodDescrip || job.name || '' });
   };
   // Picking a past-PO print fills the line and links it to the job on the
@@ -886,7 +911,7 @@ function LinesTable({
   const pickPrint = (i: number, l: FormLine, p: PrintRef) => {
     const job = jobForPrint(jobs, p);
     setLine(i, {
-      partNumber: p.partNumber || p.partDwg,
+      partNumber: (material && splitRev(job?.dwgNumber).base) || p.partNumber || p.partDwg,
       rev: p.rev || l.rev || splitRev(job?.partNumber).rev || splitRev(job?.dwgNumber).rev || '',
       prodDescrip: l.prodDescrip || p.prodDescrip,
       spec: l.spec || p.spec,
