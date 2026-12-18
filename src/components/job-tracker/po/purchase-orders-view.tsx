@@ -10,6 +10,7 @@ import { PoFormModal } from './po-form-modal';
 import { PoSupplierModal } from './po-supplier-modal';
 import { PoReports } from './po-reports';
 import { PoSetup } from './po-setup';
+import { HoverFilePreview } from '../hover-file-preview';
 
 type View = 'outside' | 'all' | 'suppliers' | 'reports' | 'setup';
 const TH = 'px-2 py-2 text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-widest whitespace-nowrap';
@@ -136,6 +137,20 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
     return byWo;
   }, [jobs, departments]);
 
+  // WO -> the board job whose file (route sheet + drawing) shows on hover:
+  // the active one first, else the latest shipped one that still has a file.
+  const fileOf = useMemo(() => {
+    const byWo = new Map<string, Job>();
+    for (const j of jobs) {
+      if (!j.fileUrl) continue;
+      const wo = (j.jobNumber ?? '').replace(/\D/g, '');
+      if (!wo) continue;
+      const cur = byWo.get(wo);
+      if (!cur || (cur.shipped && !j.shipped) || (!!cur.shipped === !!j.shipped && (j.updatedAt ?? '') > (cur.updatedAt ?? ''))) byWo.set(wo, j);
+    }
+    return byWo;
+  }, [jobs]);
+
   const matches = (p: PoSummary, t: Term) =>
     !t.s ||
     hit(p.poNumber, t) ||
@@ -199,12 +214,25 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
   );
 
   const woChips = (p: PoSummary) =>
-    p.workOrders.map((w) => (
-      <span key={w} className="inline-block mr-1 font-semibold" title={deptOf.get(w) ? `On the board: ${deptOf.get(w)}` : 'Not on the board'}>
-        {w}
-        {deptOf.get(w) && <span className="ml-0.5 text-[9px] text-green-600">●{deptOf.get(w)}</span>}
-      </span>
-    ));
+    p.workOrders.map((w) => {
+      const file = fileOf.get(w);
+      const chip = (
+        <span
+          className={`inline-block mr-1 font-semibold ${file ? 'cursor-zoom-in' : ''}`}
+          title={file ? undefined : deptOf.get(w) ? `On the board: ${deptOf.get(w)}` : 'Not on the board'}
+        >
+          {w}
+          {deptOf.get(w) && <span className="ml-0.5 text-[9px] text-green-600">●{deptOf.get(w)}</span>}
+        </span>
+      );
+      return file ? (
+        <HoverFilePreview key={w} fileUrl={file.fileUrl} fileName={file.fileName}>
+          {chip}
+        </HoverFilePreview>
+      ) : (
+        <span key={w}>{chip}</span>
+      );
+    });
 
   const poLink = (p: PoSummary) => (
     <button type="button" onClick={() => setPoId(p.id)} className="font-bold text-primary underline underline-offset-2">
@@ -235,13 +263,15 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
           {jobRows.map((j) => (
             <tr key={j.id} className="border-t border-border hover:bg-muted/30">
               <td className={TD}>
-                {onOpenJob ? (
-                  <button type="button" onClick={() => onOpenJob(j)} className="font-bold text-primary underline underline-offset-2">
-                    {j.jobNumber || j.title}
-                  </button>
-                ) : (
-                  <b>{j.jobNumber || j.title}</b>
-                )}
+                <HoverFilePreview fileUrl={j.fileUrl} fileName={j.fileName}>
+                  {onOpenJob ? (
+                    <button type="button" onClick={() => onOpenJob(j)} className="font-bold text-primary underline underline-offset-2">
+                      {j.jobNumber || j.title}
+                    </button>
+                  ) : (
+                    <b>{j.jobNumber || j.title}</b>
+                  )}
+                </HoverFilePreview>
               </td>
               <td className={`${TD} font-medium`}>{j.customer}</td>
               <td className={TD}>{j.dwgNumber}</td>
