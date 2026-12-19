@@ -75,13 +75,13 @@ export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, suppli
       background: #fdecec; padding: 6px 12px; }
     .cb-word { font-size: 30px; font-weight: 900; letter-spacing: 6px; }
     .cb-info { display: flex; flex-direction: column; font-size: 13px; gap: 2px; }
-    .closed-stamp { position: absolute; left: 50%; top: 4.1in; transform: translate(-50%, -50%) rotate(-18deg);
-      border: 8px double #c00; border-radius: 10px; color: #c00; opacity: 0.45; padding: 4px 28px 10px;
-      text-align: center; pointer-events: none; z-index: 5; }
-    .cs-word { font-size: 110px; font-weight: 900; letter-spacing: 12px; line-height: 1; }
-    .cs-info { font-size: 20px; font-weight: 800; letter-spacing: 1px; }
+    /* The stamp sits in the blank space under NOTES, so it never covers the PO's text. */
+    .closed-stamp-wrap { display: flex; justify-content: center; margin-top: 0.8in; break-inside: avoid; page-break-inside: avoid; }
+    .closed-stamp { transform: rotate(-12deg); border: 6px double #c00; border-radius: 8px; color: #c00; opacity: 0.6;
+      padding: 2px 22px 8px; text-align: center; }
+    .cs-word { font-size: 72px; font-weight: 900; letter-spacing: 8px; line-height: 1; }
+    .cs-info { font-size: 15px; font-weight: 800; letter-spacing: 1px; }
   </style></head><body>
-    ${closedStamp}
     <div class="top">
       <div>
         <img class="logo" src="/jf-machine-shop-logo.png" alt="${esc(c.name)}" />
@@ -124,6 +124,7 @@ export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, suppli
       <tfoot><tr class="total"><td colspan="6" class="r">Order Total</td><td class="r">${money(poTotal(po.lines))}</td></tr></tfoot>
     </table>
     <div class="notes"><b>NOTES:</b> ${esc(po.notes)}</div>
+    ${closedStamp ? `<div class="closed-stamp-wrap">${closedStamp}</div>` : ''}
     <div class="foot">${esc(now.toLocaleDateString('en-US', { dateStyle: 'long' }))} ${esc(now.toLocaleTimeString('en-US'))}</div>
   </body></html>`;
   printHtml(html);
