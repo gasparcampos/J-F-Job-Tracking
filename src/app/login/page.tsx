@@ -383,8 +383,15 @@ export default function LoginPage() {
                 key={d.id}
                 type="button"
                 onClick={() => openDept(d)}
-                className="group text-left rounded-2xl overflow-hidden flex flex-col border-2 border-white/10 shadow-xl shadow-black/30 transition hover:-translate-y-0.5 hover:border-[#f15a2b] hover:shadow-[#f15a2b]/25"
-                style={{ backgroundColor: '#24485a' }}
+                className="group text-left rounded-2xl overflow-hidden flex flex-col border-[5px] transition hover:-translate-y-0.5 hover:brightness-110"
+                style={{
+                  backgroundColor: '#24485a',
+                  // Thick frame in the department's own color so each area is
+                  // clearly its own box. The thin light outline keeps dark
+                  // colors (e.g. Night Shift navy) visible on the navy page.
+                  borderColor: d.color,
+                  boxShadow: `0 0 0 1px rgba(255,255,255,0.18), 0 0 22px color-mix(in srgb, ${d.color} 40%, transparent), 0 12px 24px rgba(0,0,0,0.35)`,
+                }}
               >
                 {/* Header in the department's own color so each area stands out. */}
                 <div className="px-4 py-3 flex items-center gap-2" style={{ backgroundColor: d.color }}>
