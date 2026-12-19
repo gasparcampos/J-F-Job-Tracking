@@ -47,7 +47,7 @@ const isoDate = (v: unknown) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str(v));
   return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
 };
-const STATUSES = new Set(['', 'OPEN', 'CLOSED', 'PENDING', 'VOID']);
+const STATUSES = new Set(['', 'OPEN', 'CLOSED', 'PENDING', 'VOID', 'CANCELLED']);
 const KINDS = new Set(['nde', 'os', 'none']);
 
 function stripUndefined<T extends Record<string, unknown>>(o: T): T {
@@ -87,6 +87,7 @@ function docToPo(id: string, d: FirebaseFirestore.DocumentData): PurchaseOrder {
     employeeReceived: str(d.employeeReceived),
     receivedDate: str(d.receivedDate),
     status: (STATUSES.has(str(d.status)) ? str(d.status) : '') as PoStatus,
+    statusDate: str(d.statusDate),
     lines,
     mtr: Array.isArray(d.mtr) ? d.mtr : [],
     workOrders: Array.isArray(d.workOrders) ? d.workOrders : workOrdersOf(lines),
@@ -593,7 +594,8 @@ export const purchaseOrdersDB = {
 
 /**
  * Picking EMPLOYEE RECEIVED stamps ORDER RECIVED with today. ACTIVE only
- * changes with OPEN // CLOSE (CLOSED / PENDING / VOID = off OUTSIDE).
+ * changes with OPEN // CLOSE (CLOSED / PENDING / VOID / CANCELLED = off OUTSIDE);
+ * a new status also stamps statusDate (the printed PO shows it).
  */
 function receiveStamp(p: Partial<PurchaseOrder>, before: PurchaseOrder | null) {
   const newlyPicked = !!p.employeeReceived && p.employeeReceived !== (before?.employeeReceived ?? '');
@@ -601,6 +603,7 @@ function receiveStamp(p: Partial<PurchaseOrder>, before: PurchaseOrder | null) {
   if (p.status !== undefined && p.status !== (before?.status ?? '')) {
     const active = activeForStatus(p.status);
     if (active !== null) p.active = active;
+    p.statusDate = todayIso();
   }
 }
 

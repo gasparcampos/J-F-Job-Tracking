@@ -1,7 +1,7 @@
 /**
  * What saving a PO does to the board, applied right away (no review):
  *
- *  - PO out (ACTIVE, not received, not VOID): each WO (JOB#) goes to NDE (NDE
+ *  - PO out (ACTIVE, not received, not VOID / CANCELLED): each WO (JOB#) goes to NDE (NDE
  *    work) or O.S (outside service) with the note "@ SUPPLIER MM/DD PO# N ETA MM/DD".
  *    A WO is sent once per PO; editing the PO later only refreshes the note
  *    while the job is still out with this PO's note.
@@ -42,7 +42,7 @@ export interface PoBoardResult {
 }
 
 export async function applyPoToBoard(before: PurchaseOrder | null, po: PurchaseOrder): Promise<PoBoardResult> {
-  if (!po.workOrders.length || po.status === 'VOID') return { moves: [], messages: [] };
+  if (!po.workOrders.length || po.status === 'VOID' || po.status === 'CANCELLED') return { moves: [], messages: [] };
   const supplier = await poLookupsDB.supplier(po.supplierId);
   const kind = poKind(po, supplier);
   if (kind === 'none') return { moves: [], messages: [] };

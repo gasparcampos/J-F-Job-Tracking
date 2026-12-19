@@ -377,7 +377,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
       return next;
     });
 
-  // ACTIVE can't be clicked: CLOSED / PENDING / VOID turn it off (OUTSIDE -> OLD FILES), OPEN turns it on.
+  // ACTIVE can't be clicked: CLOSED / PENDING / VOID / CANCELLED turn it off (OUTSIDE -> OLD FILES), OPEN turns it on.
   const pickStatus = (status: Draft['status']) =>
     setDraft((d) => {
       if (!d) return d;
@@ -727,7 +727,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                     className={`ml-auto shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
                       draft.active ? 'border-green-600 bg-green-600/10 text-green-600' : 'border-border text-muted-foreground'
                     }`}
-                    title="Changes by itself with OPEN // CLOSE: CLOSED, PENDING or VOID = INACTIVE (moves to OLD FILES); OPEN = ACTIVE (OUTSIDE)."
+                    title="Changes by itself with OPEN // CLOSE: CLOSED, PENDING, VOID or CANCELLED = INACTIVE (moves to OLD FILES); OPEN = ACTIVE (OUTSIDE)."
                     onMouseEnter={() => setHint(HINTS.active)}
                   >
                     <input type="checkbox" className="h-3 w-3 accent-green-600 pointer-events-none" checked={draft.active} readOnly tabIndex={-1} />

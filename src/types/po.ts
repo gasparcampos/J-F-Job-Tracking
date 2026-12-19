@@ -3,7 +3,7 @@
  * database (see docs/po-system-spec.md). Field comments name the Access field.
  */
 
-export type PoStatus = '' | 'OPEN' | 'CLOSED' | 'PENDING' | 'VOID';
+export type PoStatus = '' | 'OPEN' | 'CLOSED' | 'PENDING' | 'VOID' | 'CANCELLED';
 
 /** What a PO does to the job (WO) on the board. */
 export type PoKind = 'nde' | 'os' | 'none';
@@ -60,6 +60,7 @@ export interface PurchaseOrder {
   employeeReceived: string; // EMPLOYEE RECEIVED
   receivedDate: string; // ORDER RECIVED
   status: PoStatus; // OPEN//CLOSE
+  statusDate?: string; // YYYY-MM-DD the status last changed (app only)
   lines: PoLine[];
   mtr: PoFile[];
   workOrders: string[]; // WO of every line (for search / job links)

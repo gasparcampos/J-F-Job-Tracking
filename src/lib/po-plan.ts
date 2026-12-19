@@ -40,7 +40,7 @@ export function planBoardMoves(
   depts: DeptLite[]
 ): BoardPlan {
   const plan: BoardPlan = { steps: [], sentWos: [...(po.sentWos ?? [])], messages: [] };
-  if (!po.workOrders.length || po.status === 'VOID' || kind === 'none') return plan;
+  if (!po.workOrders.length || po.status === 'VOID' || po.status === 'CANCELLED' || kind === 'none') return plan;
 
   const find = (key: string) => depts.find((d) => deptKey(d.name) === key) ?? null;
   const outDept = find(kind === 'nde' ? 'NDE' : 'OS');

@@ -19,19 +19,22 @@ export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, suppli
   const emp = lookups.employees.find((e) => e.id === po.employeeId);
   const email = (emp?.email || c.email || '').trim().toLowerCase();
   const now = new Date();
-  // A CLOSED PO gets a big red stamp across the page plus a banner under the
-  // header saying when and by whom (ORDER RECIVED / EMPLOYEE RECEIVED).
-  const closed = po.status === 'CLOSED';
-  const closedDate = usDate(po.receivedDate || po.updatedAt);
-  const closedBy = (po.employeeReceived || '').trim();
-  const closedText = [closedDate && `ON ${closedDate}`, closedBy && `BY ${closedBy}`].filter(Boolean).join(' ');
-  const closedBanner = closed
-    ? `<div class="closed-banner"><span class="cb-word">CLOSED</span><span class="cb-info">${
-        closedDate ? `<span><b>DATE:</b> ${esc(closedDate)}</span>` : ''
-      }${closedBy ? `<span><b>CLOSED BY:</b> ${esc(closedBy)}</span>` : ''}</span></div>`
+  // A CLOSED / VOID / CANCELLED PO gets a banner under the header and a big
+  // red stamp under NOTES saying which it was, when and by whom (Received By).
+  const ENDED: Record<string, string> = { CLOSED: 'CLOSED BY', VOID: 'VOIDED BY', CANCELLED: 'CANCELLED BY' };
+  const ended = ENDED[po.status] ? po.status : '';
+  const endedDate = usDate(
+    (po.status === 'CLOSED' ? po.receivedDate : '') || po.statusDate || po.updatedAt
+  );
+  const endedBy = (po.employeeReceived || '').trim();
+  const endedText = [endedDate && `ON ${endedDate}`, endedBy && `BY ${endedBy}`].filter(Boolean).join(' ');
+  const closedBanner = ended
+    ? `<div class="closed-banner"><span class="cb-word">${ended}</span><span class="cb-info">${
+        endedDate ? `<span><b>DATE:</b> ${esc(endedDate)}</span>` : ''
+      }${endedBy ? `<span><b>${ENDED[ended]}:</b> ${esc(endedBy)}</span>` : ''}</span></div>`
     : '';
-  const closedStamp = closed
-    ? `<div class="closed-stamp"><div class="cs-word">CLOSED</div>${closedText ? `<div class="cs-info">${esc(closedText)}</div>` : ''}</div>`
+  const closedStamp = ended
+    ? `<div class="closed-stamp"><div class="cs-word">${ended}</div>${endedText ? `<div class="cs-info">${esc(endedText)}</div>` : ''}</div>`
     : '';
   const rows = po.lines
     .map(

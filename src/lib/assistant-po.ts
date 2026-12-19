@@ -88,7 +88,7 @@ export function buildPoTools() {
         po_number: poNumber,
         eta: { type: 'string', description: 'New ETA, YYYY-MM-DD.' },
         notes: { type: 'string', description: 'PO NOTES (replaces them).' },
-        status: { type: 'string', enum: ['OPEN', 'CLOSED', 'PENDING', 'VOID'] },
+        status: { type: 'string', enum: ['OPEN', 'CLOSED', 'PENDING', 'VOID', 'CANCELLED'] },
         hot_rush: { type: 'string' },
         heat_number: { type: 'string', description: 'HT#' },
       },
