@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Loader2, Paperclip, Plus, Search, X } from 'lucide-react';
+import { ArrowLeft, Loader2, Paperclip, PiggyBank, Plus, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { Department, Job } from '@/types';
 import type { PoLookups, PoSummary, PoSupplier } from '@/types/po';
@@ -9,11 +9,11 @@ import { KIND_LABEL, daysOver, money, todayIso, usDate } from '@/lib/po-shared';
 import { PoFormModal } from './po-form-modal';
 import { PoSupplierModal } from './po-supplier-modal';
 import { PoReports } from './po-reports';
-import { PoSavings } from './po-savings';
+import { PoSavingsModal } from './po-savings';
 import { PoSetup } from './po-setup';
 import { HoverFilePreview } from '../hover-file-preview';
 
-type View = 'outside' | 'all' | 'suppliers' | 'reports' | 'savings' | 'setup';
+type View = 'outside' | 'all' | 'suppliers' | 'reports' | 'setup';
 const TH = 'px-2 py-2 text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-widest whitespace-nowrap';
 const TD = 'px-2 py-1.5 text-xs';
 const PAGE = 200;
@@ -82,6 +82,7 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
   const [lookups, setLookups] = useState<PoLookups>(EMPTY_LOOKUPS);
   const [error, setError] = useState('');
   const [poId, setPoId] = useState<string | null>(null);
+  const [showSavings, setShowSavings] = useState(false);
   const [supplierEdit, setSupplierEdit] = useState<{ s: PoSupplier | null; done?: (s: PoSupplier) => void } | undefined>();
 
   // One search: PO#, supplier, DWG/Part, WO, MAT-TYPE, HT#, description, line text.
@@ -201,7 +202,7 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
 
   useEffect(() => setLimit(PAGE), [q, activeOnly, view]);
 
-  const savingsCount = (pos ?? []).filter((p) => (p.saving ?? 0) > 0).length;
+  const savingsTotal = (pos ?? []).reduce((s, p) => s + ((p.saving ?? 0) > 0 ? p.saving! : 0), 0);
 
   const tab = (v: View, label: string, count?: number) => (
     <button
@@ -379,9 +380,17 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
         {tab('all', 'OLD FILES', pos?.length)}
         {tab('suppliers', 'SUPPLIERS', lookups.suppliers.length)}
         {tab('reports', 'REPORTS')}
-        {tab('savings', 'SAVINGS', savingsCount)}
         {tab('setup', 'SETUP')}
-        <Button size="sm" className="ml-auto gap-1.5 shadow-lg shadow-primary/30" onClick={() => setPoId('new')}>
+        <Button
+          size="sm"
+          className="ml-auto gap-1.5 bg-green-600 text-white hover:bg-green-700 shadow-lg shadow-green-600/30"
+          onClick={() => setShowSavings(true)}
+          disabled={!pos}
+          title="PO Savings: every PO with a SAVING $, added up"
+        >
+          <PiggyBank size={14} /> SAVINGS {savingsTotal > 0 && <span className="text-[11px] font-bold bg-white/20 rounded px-1">{money(savingsTotal)}</span>}
+        </Button>
+        <Button size="sm" className="gap-1.5 shadow-lg shadow-primary/30" onClick={() => setPoId('new')}>
           <Plus size={14} /> NEW PO
         </Button>
       </div>
@@ -528,9 +537,9 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
       )}
 
       {view === 'reports' && <PoReports lookups={lookups} />}
-      {pos && view === 'savings' && <PoSavings pos={pos} onOpen={setPoId} />}
       {view === 'setup' && <PoSetup lookups={lookups} onChanged={load} />}
 
+      <PoSavingsModal open={showSavings && !!pos} pos={pos ?? []} onOpen={setPoId} onClose={() => setShowSavings(false)} />
       <PoFormModal
         poId={poId}
         lookups={lookups}

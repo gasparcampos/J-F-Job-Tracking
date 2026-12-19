@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { PiggyBank, Printer } from 'lucide-react';
+import { PiggyBank, Printer, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { PoSummary } from '@/types/po';
@@ -129,6 +129,41 @@ export function PoSavings({ pos, onOpen }: { pos: PoSummary[]; onOpen: (id: stri
             </tfoot>
           )}
         </table>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The SAVINGS form in its own window, opened from the SAVINGS button on the
+ * PO dashboard. It sits under the PO form, so opening a PO# from it and
+ * closing that PO comes back here.
+ */
+export function PoSavingsModal({ open, pos, onOpen, onClose }: { open: boolean; pos: PoSummary[]; onOpen: (id: string) => void; onClose: () => void }) {
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-2 sm:p-4 bg-background/80 backdrop-blur-sm" onClick={onClose}>
+      <div
+        className="bg-card w-full max-w-5xl rounded-2xl shadow-2xl border border-border max-h-[92vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="border-b border-border px-5 py-3 flex justify-between items-center">
+          <div className="flex items-center gap-3">
+            <div className="bg-green-600 p-2 rounded-lg">
+              <PiggyBank size={18} className="text-white" />
+            </div>
+            <div>
+              <h2 className="font-bold text-lg leading-tight">PO Savings</h2>
+              <p className="text-xs text-muted-foreground">Every PO with a “SAVING $”, added up</p>
+            </div>
+          </div>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close savings">
+            <X size={18} />
+          </Button>
+        </div>
+        <div className="p-4 overflow-y-auto">
+          <PoSavings pos={pos} onOpen={onOpen} />
+        </div>
       </div>
     </div>
   );
