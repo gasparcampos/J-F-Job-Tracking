@@ -88,6 +88,8 @@ function docToPo(id: string, d: FirebaseFirestore.DocumentData): PurchaseOrder {
     receivedDate: str(d.receivedDate),
     status: (STATUSES.has(str(d.status)) ? str(d.status) : '') as PoStatus,
     statusDate: str(d.statusDate),
+    saving: num(d.saving),
+    savingDate: str(d.savingDate),
     lines,
     mtr: Array.isArray(d.mtr) ? d.mtr : [],
     workOrders: Array.isArray(d.workOrders) ? d.workOrders : workOrdersOf(lines),
@@ -122,6 +124,8 @@ export function toSummary(p: PurchaseOrder): PoSummary {
     employeeReceived: p.employeeReceived,
     workOrders: p.workOrders,
     total: p.total,
+    saving: p.saving ?? null,
+    savingDate: p.savingDate ?? '',
     // Line text, so the lists can search PROD_DESCRIP / SPEC / PART# too.
     lineText: p.lines
       .map((l) => [l.prodDescrip, l.spec, l.partNumber, l.rev].filter(Boolean).join(' '))
@@ -451,6 +455,7 @@ async function cleanPo(body: Record<string, unknown>, base?: PurchaseOrder): Pro
     employeeReceived: str(pick('employeeReceived')),
     receivedDate: isoDate(pick('receivedDate')),
     status: (STATUSES.has(status) ? status : '') as PoStatus,
+    saving: num(pick('saving')),
     lines,
     mtr: Array.isArray(pick('mtr')) ? (pick('mtr') as PurchaseOrder['mtr']) : [],
     workOrders: workOrdersOf(lines),
@@ -605,6 +610,8 @@ function receiveStamp(p: Partial<PurchaseOrder>, before: PurchaseOrder | null) {
     if (active !== null) p.active = active;
     p.statusDate = todayIso();
   }
+  // SAVING: stamp the day it was entered (or changed); clearing it clears the day.
+  if (p.saving !== undefined && p.saving !== (before?.saving ?? null)) p.savingDate = p.saving ? todayIso() : '';
 }
 
 export class PoValidationError extends Error {

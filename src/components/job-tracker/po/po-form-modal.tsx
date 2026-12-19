@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { FileText, Loader2, Paperclip, Plus, Printer, Save, Trash2, Truck, X, ArrowRight, UserPlus } from 'lucide-react';
+import { FileText, Loader2, Paperclip, PiggyBank, Plus, Printer, Save, Trash2, Truck, X, ArrowRight, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -249,6 +249,7 @@ function blankDraft(): Draft {
     employeeReceived: '',
     receivedDate: '',
     status: '',
+    saving: null,
     lines: [emptyLine(today)],
     mtr: [],
   };
@@ -812,6 +813,29 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                   <Trash2 size={15} /> Delete PO
                 </Button>
               )}
+              {/* SAVING: what was saved on this PO; it adds up in the SAVINGS form. */}
+              <label
+                className={`flex items-center gap-1.5 rounded-lg border-2 px-2 py-1 ${
+                  draft.saving ? 'border-green-600 bg-green-50' : 'border-border bg-white/70'
+                }`}
+                title="Money saved on this PO. It is added to the SAVINGS form (PO#, supplier, description, date, DWG#)."
+              >
+                <PiggyBank size={16} className="text-green-700 shrink-0" />
+                <span className="text-[10px] font-bold uppercase tracking-widest text-green-800">Saving $</span>
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  className="h-7 w-24 px-1.5 text-right font-semibold bg-background"
+                  value={draft.saving ?? ''}
+                  onChange={(e) => {
+                    const n = e.target.value === '' ? null : Number(e.target.value);
+                    set('saving', n === null || Number.isFinite(n) ? n : null);
+                  }}
+                />
+              </label>
               <div className="ml-auto flex gap-2">
                 <Button type="button" variant="outline" onClick={onClose}>
                   Close Form

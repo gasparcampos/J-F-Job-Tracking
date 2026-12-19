@@ -61,6 +61,8 @@ export interface PurchaseOrder {
   receivedDate: string; // ORDER RECIVED
   status: PoStatus; // OPEN//CLOSE
   statusDate?: string; // YYYY-MM-DD the status last changed (app only)
+  saving?: number | null; // $ saved on this PO (SAVING box on the form)
+  savingDate?: string; // YYYY-MM-DD the saving was entered
   lines: PoLine[];
   mtr: PoFile[];
   workOrders: string[]; // WO of every line (for search / job links)
@@ -97,6 +99,8 @@ export type PoSummary = Pick<
   | 'employeeReceived'
   | 'workOrders'
   | 'total'
+  | 'saving'
+  | 'savingDate'
 > & {
   lineText: string;
   hasMtr: boolean;

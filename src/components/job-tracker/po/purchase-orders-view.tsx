@@ -9,10 +9,11 @@ import { KIND_LABEL, daysOver, money, todayIso, usDate } from '@/lib/po-shared';
 import { PoFormModal } from './po-form-modal';
 import { PoSupplierModal } from './po-supplier-modal';
 import { PoReports } from './po-reports';
+import { PoSavings } from './po-savings';
 import { PoSetup } from './po-setup';
 import { HoverFilePreview } from '../hover-file-preview';
 
-type View = 'outside' | 'all' | 'suppliers' | 'reports' | 'setup';
+type View = 'outside' | 'all' | 'suppliers' | 'reports' | 'savings' | 'setup';
 const TH = 'px-2 py-2 text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-widest whitespace-nowrap';
 const TD = 'px-2 py-1.5 text-xs';
 const PAGE = 200;
@@ -200,6 +201,8 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
 
   useEffect(() => setLimit(PAGE), [q, activeOnly, view]);
 
+  const savingsCount = (pos ?? []).filter((p) => (p.saving ?? 0) > 0).length;
+
   const tab = (v: View, label: string, count?: number) => (
     <button
       type="button"
@@ -376,6 +379,7 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
         {tab('all', 'OLD FILES', pos?.length)}
         {tab('suppliers', 'SUPPLIERS', lookups.suppliers.length)}
         {tab('reports', 'REPORTS')}
+        {tab('savings', 'SAVINGS', savingsCount)}
         {tab('setup', 'SETUP')}
         <Button size="sm" className="ml-auto gap-1.5 shadow-lg shadow-primary/30" onClick={() => setPoId('new')}>
           <Plus size={14} /> NEW PO
@@ -524,6 +528,7 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
       )}
 
       {view === 'reports' && <PoReports lookups={lookups} />}
+      {pos && view === 'savings' && <PoSavings pos={pos} onOpen={setPoId} />}
       {view === 'setup' && <PoSetup lookups={lookups} onChanged={load} />}
 
       <PoFormModal
