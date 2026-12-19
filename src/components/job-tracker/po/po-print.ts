@@ -19,6 +19,20 @@ export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, suppli
   const emp = lookups.employees.find((e) => e.id === po.employeeId);
   const email = (emp?.email || c.email || '').trim().toLowerCase();
   const now = new Date();
+  // A CLOSED PO gets a big red stamp across the page plus a banner under the
+  // header saying when and by whom (ORDER RECIVED / EMPLOYEE RECEIVED).
+  const closed = po.status === 'CLOSED';
+  const closedDate = usDate(po.receivedDate || po.updatedAt);
+  const closedBy = (po.employeeReceived || '').trim();
+  const closedText = [closedDate && `ON ${closedDate}`, closedBy && `BY ${closedBy}`].filter(Boolean).join(' ');
+  const closedBanner = closed
+    ? `<div class="closed-banner"><span class="cb-word">CLOSED</span><span class="cb-info">${
+        closedDate ? `<span><b>DATE:</b> ${esc(closedDate)}</span>` : ''
+      }${closedBy ? `<span><b>CLOSED BY:</b> ${esc(closedBy)}</span>` : ''}</span></div>`
+    : '';
+  const closedStamp = closed
+    ? `<div class="closed-stamp"><div class="cs-word">CLOSED</div>${closedText ? `<div class="cs-info">${esc(closedText)}</div>` : ''}</div>`
+    : '';
   const rows = po.lines
     .map(
       (l) => `<tr>
@@ -56,7 +70,18 @@ export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, suppli
     .total td { font-weight: 800; font-size: 13px; }
     .notes { margin-top: 10px; border: 1px solid #000; padding: 6px 8px; min-height: 40px; white-space: pre-wrap; }
     .foot { position: fixed; left: 0.45in; right: 0.45in; bottom: 0.3in; font-size: 9px; color: #444; }
+    .print-page { position: relative; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .closed-banner { display: flex; align-items: center; gap: 16px; margin-top: 10px; border: 3px solid #c00; color: #c00;
+      background: #fdecec; padding: 6px 12px; }
+    .cb-word { font-size: 30px; font-weight: 900; letter-spacing: 6px; }
+    .cb-info { display: flex; flex-direction: column; font-size: 13px; gap: 2px; }
+    .closed-stamp { position: absolute; left: 50%; top: 4.1in; transform: translate(-50%, -50%) rotate(-18deg);
+      border: 8px double #c00; border-radius: 10px; color: #c00; opacity: 0.45; padding: 4px 28px 10px;
+      text-align: center; pointer-events: none; z-index: 5; }
+    .cs-word { font-size: 110px; font-weight: 900; letter-spacing: 12px; line-height: 1; }
+    .cs-info { font-size: 20px; font-weight: 800; letter-spacing: 1px; }
   </style></head><body>
+    ${closedStamp}
     <div class="top">
       <div>
         <img class="logo" src="/jf-machine-shop-logo.png" alt="${esc(c.name)}" />
@@ -69,6 +94,7 @@ export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, suppli
         <div class="num">Number ${esc(po.poNumber)}</div>
       </div>
     </div>
+    ${closedBanner}
     <div class="grid">
       <div class="box">
         <h3>Supplier</h3>
