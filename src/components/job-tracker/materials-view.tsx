@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Boxes, Loader2, Save, Trash2, X } from 'lucide-react';
 import { printHtml, escHtml } from '@/lib/print-html';
+import { materialFromPo } from '@/lib/material-from-po';
+import type { PoLine, PurchaseOrder } from '@/types/po';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -320,6 +322,55 @@ function MaterialForm({
     existing ? { ...existing } : { active: true, dateIn: new Date().toLocaleDateString('en-CA'), qty: '1', shape: 'SOLID' }
   );
   const [saving, setSaving] = useState(false);
+  // Fields typed by hand: filling from the PO leaves them alone.
+  const [touched, setTouched] = useState<Set<string>>(() => new Set());
+  // Filling from the PO: its lines to pick from (when it has several), and what happened.
+  const [poPick, setPoPick] = useState<PurchaseOrder | null>(null);
+  const [poMsg, setPoMsg] = useState('');
+  const [poBusy, setPoBusy] = useState(false);
+  const lastPo = useRef('');
+
+  /** Puts what the PO line says into the fields that are still free. */
+  const fillFromPo = (po: PurchaseOrder, line: PoLine) => {
+    const found = materialFromPo(po, line);
+    const filled: string[] = [];
+    setD((x) => {
+      const next = { ...x };
+      for (const [k, v] of Object.entries(found) as Array<[keyof MaterialInput, string]>) {
+        const blank = !String(x[k] ?? '').trim();
+        // A new material's untouched fields take it; otherwise only empty ones.
+        if (blank || (!existing && !touched.has(k))) {
+          (next as Record<string, unknown>)[k] = v;
+          if (k !== 'poNumber') filled.push(k);
+        }
+      }
+      return next;
+    });
+    setPoPick(null);
+    setPoMsg(`Filled from PO ${po.poNumber}${line.wo ? ` · JOB# ${line.wo}` : ''}. Check the sizes: it's what was ordered.`);
+  };
+
+  /** Reads the typed PO and fills the form from it. */
+  const lookupPo = async (force = false) => {
+    const n = String(d.poNumber ?? '').replace(/\D/g, '');
+    if (!n || (!force && n === lastPo.current)) return;
+    lastPo.current = n;
+    setPoBusy(true);
+    setPoMsg('');
+    try {
+      const res = await fetch(`/api/pos/${n}`, { cache: 'no-store' });
+      const po: PurchaseOrder | null = res.ok ? await res.json() : null;
+      if (!po) return setPoMsg(`PO ${n} not found.`);
+      const lines = po.lines.filter((l) => l.prodDescrip || l.spec || l.wo);
+      if (lines.length === 0) setPoMsg(`PO ${n} has no lines to read.`);
+      else if (lines.length === 1) fillFromPo(po, lines[0]);
+      else setPoPick({ ...po, lines });
+    } catch {
+      setPoMsg('Could not read the PO.');
+    } finally {
+      setPoBusy(false);
+    }
+  };
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -331,7 +382,10 @@ function MaterialForm({
       className={`${FINPUT} ${opts.className ?? ''}`}
       list={opts.list}
       value={String(d[k] ?? '')}
-      onChange={(e) => setD((x) => ({ ...x, [k]: opts.upper === false ? e.target.value : e.target.value.toUpperCase() }))}
+      onChange={(e) => {
+        setTouched((t) => (t.has(k) ? t : new Set(t).add(k)));
+        setD((x) => ({ ...x, [k]: opts.upper === false ? e.target.value : e.target.value.toUpperCase() }));
+      }}
     />
   );
 
@@ -398,7 +452,47 @@ function MaterialForm({
             <Row label="LONG">{text('length', { className: 'max-w-[8rem]' })}</Row>
             <Row label="HEAT">{text('heat', { className: 'max-w-[13rem] !text-red-600' })}</Row>
             <Row label="REF_JF">{text('jobNumber', { className: 'max-w-[13rem]' })}</Row>
-            <Row label="PO">{text('poNumber', { className: 'max-w-[13rem]' })}</Row>
+            <Row label="PO">
+              <div className="flex max-w-[20rem] items-center gap-1.5">
+                <input
+                  className={`${FINPUT} max-w-[13rem]`}
+                  value={String(d.poNumber ?? '')}
+                  placeholder="PO# fills the rest"
+                  onChange={(e) => {
+                    setPoMsg('');
+                    setD((x) => ({ ...x, poNumber: e.target.value.toUpperCase() }));
+                  }}
+                  onBlur={() => lookupPo()}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), lookupPo(true))}
+                />
+                <button
+                  type="button"
+                  onClick={() => lookupPo(true)}
+                  disabled={poBusy || !String(d.poNumber ?? '').trim()}
+                  className="h-7 shrink-0 rounded-sm px-2 text-[11px] font-bold text-black shadow hover:brightness-95 disabled:opacity-50"
+                  style={{ background: FORM.top }}
+                  title="Fill TYPEE, SPECT, sizes, CLASE, HEAT, REF_JF and QTY from this PO"
+                >
+                  {poBusy ? <Loader2 size={12} className="animate-spin" /> : 'FROM PO'}
+                </button>
+              </div>
+              {poPick && (
+                <div className="mt-1 rounded-sm border border-[#a6a6a6] bg-white p-1.5 text-[11px] text-black">
+                  <p className="mb-1 font-semibold">PO {poPick.poNumber} has {poPick.lines.length} lines. Which one is this material?</p>
+                  {poPick.lines.map((l, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => fillFromPo(poPick, l)}
+                      className="block w-full rounded-sm px-1.5 py-1 text-left hover:bg-[#ddebf7]"
+                    >
+                      <b>{l.wo || '—'}</b> · {l.units ?? ''} · {l.prodDescrip} · <i>{l.spec}</i>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {poMsg && <p className="mt-0.5 text-[11px] font-semibold text-[#1f3864]">{poMsg}</p>}
+            </Row>
             <Row label="PLACE">{text('place', { list: 'mat-places', className: 'max-w-[13rem]' })}</Row>
             <Row label="NUMBER">
               <div className="flex h-10 max-w-[13rem] items-center justify-center rounded-sm border border-[#a6a6a6] bg-white text-2xl font-black italic text-black">
