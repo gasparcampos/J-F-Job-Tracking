@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { FileText, Loader2, Paperclip, PiggyBank, Plus, Printer, Save, Trash2, Truck, X, ArrowRight, UserPlus } from 'lucide-react';
+import { ClipboardPaste, Copy, FileText, Loader2, Paperclip, PiggyBank, Plus, Printer, Save, Trash2, Truck, X, ArrowRight, UserPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -201,6 +201,22 @@ function useRouterSpecs(draft: Draft | null, material: boolean, apply: (found: (
 
 const emptyLine = (date: string): PoLine => ({ date, units: 1, prodDescrip: '', spec: '', rev: '', partNumber: '', unitPrice: null, wo: '' });
 
+/** A line copied from a PO, kept in the browser so it can be pasted into another (new) PO. */
+type CopiedLine = Pick<PoLine, 'wo' | 'units' | 'prodDescrip' | 'spec' | 'rev' | 'partNumber' | 'unitPrice'> & { fromPo?: number };
+const COPY_KEY = 'po-copied-line';
+
+function readCopiedLine(): CopiedLine | null {
+  try {
+    const raw = localStorage.getItem(COPY_KEY);
+    return raw ? (JSON.parse(raw) as CopiedLine) : null;
+  } catch {
+    return null;
+  }
+}
+
+const lineIsEmpty = (l: PoLine) =>
+  [l.wo, l.prodDescrip, l.spec, l.rev, l.partNumber].every(blank) && l.unitPrice == null;
+
 // Units / Unit Price box. It keeps what's typed as text, so "19." stays on screen
 // while typing 19.55 (a number-only value would drop the dot and end as 1955).
 function NumberInput({ value, onChange, className }: { value?: number | null; onChange: (v: number | null) => void; className: string }) {
@@ -288,6 +304,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [boardMessages, setBoardMessages] = useState<string[]>([]);
+  const [copied, setCopied] = useState<CopiedLine | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   // A new PO stops being "new" once it's saved (it then has an id / PO number).
   const isNew = poId === 'new' && !draft?.id;
@@ -296,6 +313,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
     setBoardMessages([]);
     setPendingFiles([]);
     setHint('');
+    setCopied(readCopiedLine());
     if (!poId) return setDraft(null);
     if (poId === 'new') return setDraft(blankDraft());
     let alive = true;
@@ -368,6 +386,44 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
   const setLine = (i: number, patch: Partial<FormLine>) =>
     setDraft((d) => (d ? { ...d, lines: d.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) } : d));
+
+  // Copy a line to paste it into another PO (kept until another line is copied).
+  const copyLine = (l: FormLine) => {
+    const line: CopiedLine = {
+      wo: l.wo ?? '',
+      units: l.units,
+      prodDescrip: l.prodDescrip ?? '',
+      spec: l.spec ?? '',
+      rev: l.rev ?? '',
+      partNumber: l.partNumber ?? '',
+      unitPrice: l.unitPrice ?? null,
+      fromPo: draft?.poNumber,
+    };
+    try {
+      localStorage.setItem(COPY_KEY, JSON.stringify(line));
+    } catch {
+      /* private mode: it still works while this form is open */
+    }
+    setCopied(line);
+    // Also as text (tab-separated), for pasting in Excel / an email.
+    navigator.clipboard
+      ?.writeText([line.wo, line.units, line.prodDescrip, line.spec, line.rev, line.partNumber, line.unitPrice ?? ''].join('\t'))
+      .catch(() => {});
+    toast({ title: 'Line copied', description: 'Open a new PO and click "Paste copied line".' });
+  };
+
+  // Paste goes into the first empty line, or is added at the end.
+  const pasteLine = () => {
+    if (!copied) return;
+    setDraft((d) => {
+      if (!d) return d;
+      const { fromPo: _from, ...fields } = copied;
+      const line: FormLine = { ...emptyLine(d.orderDate), ...fields, specTyped: true, revTyped: true };
+      const empty = d.lines.findIndex(lineIsEmpty);
+      const lines = empty >= 0 ? d.lines.map((l, j) => (j === empty ? line : l)) : [...d.lines, line];
+      return { ...d, lines };
+    });
+  };
 
   // Picking who received it stamps today (ACTIVE is left to OPEN // CLOSE).
   const pickReceiver = (name: string) =>
@@ -695,6 +751,9 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
               setLine={setLine}
               onAdd={() => setDraft((d) => (d ? { ...d, lines: [...d.lines, emptyLine(d.orderDate)] } : d))}
               onRemove={(i) => setDraft((d) => (d ? { ...d, lines: d.lines.filter((_, j) => j !== i) } : d))}
+              onCopy={copyLine}
+              onPaste={pasteLine}
+              copied={copied}
               jobFor={jobFor}
               deptName={deptName}
               jobs={jobs}
@@ -949,11 +1008,17 @@ function LinesTable({
   jobs,
   material,
   specFor,
+  onCopy,
+  onPaste,
+  copied,
 }: {
   lines: FormLine[];
   setLine: (i: number, patch: Partial<FormLine>) => void;
   onAdd: () => void;
   onRemove: (i: number) => void;
+  onCopy: (l: FormLine) => void;
+  onPaste: () => void;
+  copied: CopiedLine | null;
   jobFor: (wo: string) => Job | undefined;
   deptName: (id: string) => string;
   jobs: Job[];
@@ -1014,7 +1079,7 @@ function LinesTable({
               <th className={th} style={{ width: 150 }}>PART#</th>
               <th className={th} style={{ width: 96 }}>Unit Price</th>
               <th className={`${th} text-right`} style={{ width: 90 }}>Subtotal</th>
-              <th style={{ width: 32 }} />
+              <th style={{ width: 52 }} />
             </tr>
           </thead>
           <tbody>
@@ -1071,7 +1136,17 @@ function LinesTable({
                   </td>
                   <td className="p-1"><NumberInput className={cell} value={l.unitPrice} onChange={(unitPrice) => setLine(i, { unitPrice })} /></td>
                   <td className="p-1 text-right text-xs tabular-nums pt-2.5">{money(lineSubtotal(l))}</td>
-                  <td className="p-1 text-center">
+                  <td className="p-1 text-center whitespace-nowrap">
+                    <button
+                      type="button"
+                      onClick={() => onCopy(l)}
+                      disabled={lineIsEmpty(l)}
+                      className="p-1 text-muted-foreground hover:text-primary disabled:opacity-30"
+                      title="Copy this line (to paste it into a new PO)"
+                      aria-label="Copy line"
+                    >
+                      <Copy size={13} />
+                    </button>
                     <button type="button" onClick={() => onRemove(i)} className="p-1 text-muted-foreground hover:text-destructive" aria-label="Remove line">
                       <Trash2 size={13} />
                     </button>
@@ -1086,6 +1161,22 @@ function LinesTable({
                 <Button type="button" variant="ghost" size="sm" className="gap-1 h-7" onClick={onAdd}>
                   <Plus size={14} /> Add line
                 </Button>
+                {copied && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="gap-1 h-7 text-primary"
+                    onClick={onPaste}
+                    title={[copied.wo, copied.prodDescrip, copied.spec, copied.partNumber].filter(Boolean).join(' · ')}
+                  >
+                    <ClipboardPaste size={14} /> Paste copied line
+                    <span className="text-[10px] text-muted-foreground font-normal truncate max-w-[16rem]">
+                      ({copied.fromPo ? `PO ${copied.fromPo} · ` : ''}
+                      {copied.partNumber || copied.prodDescrip || copied.wo})
+                    </span>
+                  </Button>
+                )}
               </td>
               <td className="p-1.5 text-right text-sm font-bold tabular-nums">{money(poTotal(lines))}</td>
               <td />
