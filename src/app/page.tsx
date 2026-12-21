@@ -80,6 +80,8 @@ export default function Home() {
   const [tableTab, setTableTab] = useState<'active' | 'shipped' | 'deviations' | 'extra-parts' | 'fixtures' | 'gages' | 'materials' | 'access-history' | 'pos'>('active');
   // Materials in stock (the Material tab reports it once it has loaded).
   const [materialCount, setMaterialCount] = useState<number | null>(null);
+  // A material to open on the Material tab (from a scanned label QR / ?material=).
+  const [openMaterial, setOpenMaterial] = useState<string | null>(null);
   // Purchase Orders tab: reload key (bumped by the live sync), POs still out,
   // and a PO to open (deep link ?po=57258).
   const [poRefreshKey, setPoRefreshKey] = useState(0);
@@ -564,6 +566,7 @@ export default function Home() {
     const partId = params.get('extraPart');
     const fixtureId = params.get('fixture');
     const gageId = params.get('gage');
+    const materialId = params.get('material');
 
     const fetchOne = async <T,>(url: string): Promise<T | null> => {
       try {
@@ -574,6 +577,15 @@ export default function Home() {
       }
     };
 
+    if (materialId) {
+      setViewMode('table');
+      setTableTab('materials');
+      setEditingExtraPart(null);
+      setEditingFixture(null);
+      setEditingGage(null);
+      setOpenMaterial(materialId);
+      return;
+    }
     if (partId) {
       const part =
         extraParts.find((p) => p.id === partId) ??
@@ -617,7 +629,7 @@ export default function Home() {
       description:
         partId || fixtureId || gageId
           ? 'No se encontró ese registro (¿lo borraron?).'
-          : 'Ese QR no es de una etiqueta de Extra Part, Fixture o Gage.',
+          : 'Ese QR no es de una etiqueta de Extra Part, Fixture, Gage o Material.',
       variant: 'destructive',
     });
   };
@@ -638,6 +650,20 @@ export default function Home() {
     const qs = params.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
   }, [isLoading, fixtures]);
+
+  // Deep link from a scanned Material label (?material=<number>): open it to edit.
+  useEffect(() => {
+    if (isLoading) return;
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('material');
+    if (!id) return;
+    setViewMode('table');
+    setTableTab('materials');
+    setOpenMaterial(id);
+    params.delete('material');
+    const qs = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+  }, [isLoading]);
 
   // Deep link from a scanned Gage QR code (?gage=<id>), same as above.
   useEffect(() => {
@@ -2166,7 +2192,13 @@ export default function Home() {
                   onDelete={handleDeleteFixture}
                 />
               ) : tableTab === 'materials' ? (
-                <MaterialsView searchQuery={searchQuery} refreshKey={poRefreshKey} onCountChange={setMaterialCount} />
+                <MaterialsView
+                  searchQuery={searchQuery}
+                  refreshKey={poRefreshKey}
+                  onCountChange={setMaterialCount}
+                  openMaterial={openMaterial}
+                  onOpenMaterialHandled={() => setOpenMaterial(null)}
+                />
               ) : tableTab === 'gages' ? (
                 <GagesTable
                   gages={filteredGages}

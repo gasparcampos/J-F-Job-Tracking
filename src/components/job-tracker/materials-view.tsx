@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Boxes, Loader2, Save, Trash2, X } from 'lucide-react';
 import { printHtml, escHtml } from '@/lib/print-html';
+import QRCode from 'react-qr-code';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { materialFromPo } from '@/lib/material-from-po';
 import type { PoLine, PurchaseOrder } from '@/types/po';
 import { Button } from '@/components/ui/button';
@@ -45,13 +48,16 @@ interface Props {
   /** Bumped by the board's live sync: reload when it changes. */
   refreshKey: number;
   onCountChange?: (activeCount: number) => void;
+  /** Open this material to edit (from a scanned label QR). */
+  openMaterial?: string | null;
+  onOpenMaterialHandled?: () => void;
 }
 
 /**
  * Material stock (was the Access table tblSuppliers). Each material has a
  * number, its ID, given automatically to new ones.
  */
-export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props) {
+export function MaterialsView({ searchQuery, refreshKey, onCountChange, openMaterial, onOpenMaterialHandled }: Props) {
   const { toast } = useToast();
   const [materials, setMaterials] = useState<Material[] | null>(null);
   // The MATERIAL search box (Access frmSearch).
@@ -71,6 +77,26 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props)
   useEffect(() => {
     load();
   }, [load, refreshKey]);
+
+  // A scanned label: open that material to edit (read it if the list isn't here yet).
+  useEffect(() => {
+    if (!openMaterial) return;
+    let alive = true;
+    const found = materials?.find((m) => m.id === openMaterial);
+    (found ? Promise.resolve(found) : fetch(`/api/materials/${encodeURIComponent(openMaterial)}`).then((r) => (r.ok ? r.json() : null)))
+      .catch(() => null)
+      .then((m: Material | null) => {
+        if (!alive) return;
+        if (m) setEditing(m);
+        else toast({ title: `Material ${openMaterial} not found`, variant: 'destructive' });
+        onOpenMaterialHandled?.();
+      });
+    return () => {
+      alive = false;
+    };
+    // Only when a new one is asked for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openMaterial]);
 
   const activeCount = useMemo(() => (materials ?? []).filter((m) => m.active).length, [materials]);
   useEffect(() => onCountChange?.(activeCount), [activeCount, onCountChange]);
@@ -275,42 +301,79 @@ function Row({ label, labelClass = '', children }: { label: string; labelClass?:
   );
 }
 
-/** Material label: the number big, and what the material is. */
+/** Link a material's QR opens: the app, with that material open to edit. */
+export const materialQrUrl = (id: string) => `${window.location.origin}/?material=${encodeURIComponent(id)}`;
+
+/** The QR code as SVG markup, for the printed label. */
+function qrSvg(value: string): string {
+  const div = document.createElement('div');
+  const root = createRoot(div);
+  flushSync(() => root.render(<QRCode value={value} size={160} level="M" />));
+  const svg = div.innerHTML;
+  root.unmount();
+  return svg;
+}
+
+/** 5.25 / 5.25" -> 5.25" */
+const inch = (v?: string) => (v ? `${v.replace(/["”'\s]+$/, '')}${/FT$/i.test(v) ? '' : '"'}` : '');
+
+/** "OD 3-5/8" X ID 2" X 12" LG" (ID left out when there's none). */
+export function sizeLine(m: Pick<Material, 'od' | 'innerD' | 'length'>): string {
+  const id = m.innerD && !/^0+(\.0*)?$/.test(m.innerD.trim()) ? m.innerD : '';
+  return [m.od && `OD ${inch(m.od)}`, id && `ID ${inch(id)}`, m.length && `${inch(m.length)} LG`].filter(Boolean).join(' X ');
+}
+
+/**
+ * Material label, like the shop's sample: the QR (opens this material in the
+ * app, to edit it during inventory) with the number under it; on the right
+ * the grade, spec, size, quantity and location in big letters.
+ */
 function printLabel(m: Material) {
-  const rows = (
-    [
-      ['TYPE', m.shape],
-      ['GRADE', m.type],
-      ['SPEC', m.spec],
-      ['SIZE', [m.od && `OD ${m.od}`, m.innerD && `ID ${m.innerD}`, m.length && `L ${m.length}`].filter(Boolean).join(' × ')],
-      ['QTY', m.qty],
-      ['HEAT#', m.heat],
-      ['PO#', m.poNumber],
-      ['JOB#', m.jobNumber],
-      ['PLACE', m.place],
-      ['IN', fmtDate(m.dateIn)],
-    ] as const
-  )
-    .filter(([, v]) => v)
-    .map(([k, v]) => `<tr><th>${k}</th><td>${escHtml(v)}</td></tr>`)
-    .join('');
-  printHtml(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Material ${m.number}</title>
+  const t = new Date();
+  const printed = `${String(t.getMonth() + 1).padStart(2, '0')}/${String(t.getDate()).padStart(2, '0')}/${t.getFullYear()}`;
+  const small = [m.shape, m.heat && `HT# ${m.heat}`, m.poNumber && `PO ${m.poNumber}`, m.jobNumber && `JOB# ${m.jobNumber}`]
+    .filter(Boolean)
+    .map((v) => escHtml(v))
+    .join(' &nbsp;·&nbsp; ');
+  printHtml(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>MAT-${m.number}</title>
     <style>
-      @page { margin: 10mm; }
+      @page { size: letter; margin: 12mm; }
       * { box-sizing: border-box; }
       .print-page { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
-      .label { max-width: 90mm; margin: 0 auto; border: 2px solid #000; border-radius: 8px; padding: 14px; }
-      .title { font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; text-align: center; margin-bottom: 6px; }
-      .num { text-align: center; font-size: 64px; font-weight: 900; line-height: 1; margin: 0 0 12px; }
-      .num small { display: block; font-size: 11px; font-weight: 700; letter-spacing: 2px; margin-bottom: 4px; }
-      table { width: 100%; border-collapse: collapse; font-size: 12px; }
-      th { text-align: left; white-space: nowrap; padding: 3px 8px 3px 0; vertical-align: top; width: 1%; }
-      td { padding: 3px 0; border-bottom: 1px solid #bbb; word-break: break-word; }
+      .label { width: 5in; margin: 2.2in auto 0; border: 2.5px solid #000; border-radius: 14px; padding: 14px 16px;
+               display: grid; grid-template-columns: 1.75in 1fr; gap: 16px; align-items: center; }
+      .left { text-align: center; }
+      .qr { border: 2px solid #000; border-radius: 10px; padding: 6px; display: inline-block; line-height: 0; }
+      .qr svg { width: 1.55in; height: 1.55in; }
+      .num { margin-top: 8px; font: 900 30px/1 Arial, Helvetica, sans-serif; letter-spacing: 1px; }
+      .num small { display: block; font-size: 10px; letter-spacing: 3px; margin-bottom: 2px; font-weight: 700; }
+      .grade { font-size: 26px; font-weight: 900; line-height: 1.05; }
+      .spec { font-size: 17px; font-weight: 800; margin-top: 4px; line-height: 1.15; word-break: break-word; }
+      .size { font-size: 22px; font-weight: 900; margin-top: 8px; line-height: 1.1; }
+      .row { display: flex; gap: 18px; margin-top: 8px; align-items: baseline; flex-wrap: wrap; }
+      .qty, .loc { font-size: 22px; font-weight: 900; }
+      .qty b, .loc b { font-size: 12px; font-weight: 700; letter-spacing: 1px; margin-right: 4px; }
+      .small { font-size: 11px; margin-top: 6px; }
+      .foot { font-size: 10px; font-style: italic; margin-top: 6px; color: #333; }
+      .out { font-size: 13px; font-weight: 900; color: #c00; margin-top: 4px; }
     </style></head><body>
     <div class="label">
-      <div class="title">J&amp;F Machine Shop — Material</div>
-      <div class="num"><small>MATERIAL #</small>${m.number}</div>
-      <table>${rows}</table>
+      <div class="left">
+        <div class="qr">${qrSvg(materialQrUrl(m.id))}</div>
+        <div class="num"><small>MATERIAL</small>MAT-${m.number}</div>
+      </div>
+      <div>
+        <div class="grade">${escHtml(m.type || m.spec || '')}</div>
+        ${m.spec && m.spec !== m.type ? `<div class="spec">${escHtml(m.spec)}</div>` : ''}
+        ${sizeLine(m) ? `<div class="size">${escHtml(sizeLine(m))}</div>` : ''}
+        <div class="row">
+          ${m.qty ? `<div class="qty"><b>QTY</b>${escHtml(m.qty)} pcs</div>` : ''}
+          ${m.place ? `<div class="loc"><b>LOC</b>${escHtml(m.place)}</div>` : ''}
+        </div>
+        ${small ? `<div class="small">${small}</div>` : ''}
+        ${m.active ? '' : `<div class="out">OUT${m.dateOut ? ` ${escHtml(fmtDate(m.dateOut))}` : ''}</div>`}
+        <div class="foot">Printed: ${printed} · scan to open / edit</div>
+      </div>
     </div>
   </body></html>`);
 }
