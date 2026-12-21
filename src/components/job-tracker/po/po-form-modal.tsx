@@ -21,7 +21,6 @@ import {
   poKind,
   poSentNote,
   poTotal,
-  time12,
   todayIso,
   workOrdersOf,
 } from '@/lib/po-shared';
@@ -664,9 +663,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                       ))}
                   </select>
                 </Row>
-                <Row label="Time Order">
-                  <Input value={isNew ? '(now)' : time12(draft.timeOrder)} readOnly className={`${SM} max-w-[10rem]`} />
-                </Row>
+                {/* Time Order is stamped on save and shown only on the printed PO. */}
               </div>
 
               <div className="space-y-1.5">
