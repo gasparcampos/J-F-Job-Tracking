@@ -49,6 +49,7 @@ import {
 import { toolingForJob } from '@/lib/tooling-match';
 import { EXTRA_PARTS_LIST, FIXTURES_LIST, extraPartItem, fixtureItem } from '@/lib/inventory-print';
 import { PurchaseOrdersView } from '@/components/job-tracker/po/purchase-orders-view';
+import { MaterialsView } from '@/components/job-tracker/materials-view';
 
 // Dynamic import to avoid SSR issues with pdfjs-dist
 const PdfViewerModal = dynamic(
@@ -76,7 +77,9 @@ export default function Home() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [viewMode, setViewMode] = useState<'kanban' | 'table' | 'dashboard'>('dashboard');
   // Sub-tab inside the Table view: live jobs vs. already-shipped jobs.
-  const [tableTab, setTableTab] = useState<'active' | 'shipped' | 'deviations' | 'extra-parts' | 'fixtures' | 'gages' | 'access-history' | 'pos'>('active');
+  const [tableTab, setTableTab] = useState<'active' | 'shipped' | 'deviations' | 'extra-parts' | 'fixtures' | 'gages' | 'materials' | 'access-history' | 'pos'>('active');
+  // Materials in stock (the Material tab reports it once it has loaded).
+  const [materialCount, setMaterialCount] = useState<number | null>(null);
   // Purchase Orders tab: reload key (bumped by the live sync), POs still out,
   // and a PO to open (deep link ?po=57258).
   const [poRefreshKey, setPoRefreshKey] = useState(0);
@@ -2036,6 +2039,27 @@ export default function Home() {
                   {filteredGages.length}
                 </span>
               </button>
+              {/* Raw material stock (was the Access table tblSuppliers). */}
+              <button
+                type="button"
+                onClick={() => setTableTab('materials')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border transition-colors ${
+                  tableTab === 'materials'
+                    ? 'bg-primary text-primary-foreground border-primary shadow-lg shadow-primary/30'
+                    : 'bg-muted text-muted-foreground border-border hover:text-card-foreground'
+                }`}
+              >
+                Material
+                {materialCount !== null && (
+                  <span
+                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                      tableTab === 'materials' ? 'bg-primary-foreground/20' : 'bg-background'
+                    }`}
+                  >
+                    {materialCount}
+                  </span>
+                )}
+              </button>
               {/* Purchase Orders (the Access PO system). Opening it hides this
                   row; the POs screen has its own tabs and a "Jobs" back button. */}
               <button
@@ -2141,6 +2165,8 @@ export default function Home() {
                   onEdit={(f) => setEditingFixture(f)}
                   onDelete={handleDeleteFixture}
                 />
+              ) : tableTab === 'materials' ? (
+                <MaterialsView searchQuery={searchQuery} refreshKey={poRefreshKey} onCountChange={setMaterialCount} />
               ) : tableTab === 'gages' ? (
                 <GagesTable
                   gages={filteredGages}

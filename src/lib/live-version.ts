@@ -15,7 +15,7 @@ import { firestore } from './firebase-admin';
 
 // poMeta holds a single change counter bumped by every PO / supplier write
 // (the ~7,000 POs themselves aren't watched).
-const COLLECTIONS = ['jobs', 'departments', 'employees', 'extraParts', 'fixtures', 'gages', 'poMeta'];
+const COLLECTIONS = ['jobs', 'departments', 'employees', 'extraParts', 'fixtures', 'gages', 'materials', 'poMeta'];
 
 // 32-bit FNV-1a.
 function fnv(str: string): number {
