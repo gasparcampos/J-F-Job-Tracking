@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Boxes, Loader2, Save, Trash2, X } from 'lucide-react';
+import { printHtml, escHtml } from '@/lib/print-html';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { MATERIAL_SHAPES, type Material, type MaterialInput } from '@/types/material';
 
@@ -91,7 +91,7 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props)
     return { types: uniq((m) => m.type), specs: uniq((m) => m.spec), places: uniq((m) => m.place), employees: uniq((m) => m.employee) };
   }, [materials]);
 
-  const save = async (data: MaterialInput, id?: string): Promise<boolean> => {
+  const save = async (data: MaterialInput, id?: string): Promise<Material | null> => {
     const res = await fetch(id ? `/api/materials/${id}` : '/api/materials', {
       method: id ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -99,12 +99,12 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props)
     });
     if (!res.ok) {
       toast({ title: 'Could not save the material', variant: 'destructive' });
-      return false;
+      return null;
     }
     const saved: Material = await res.json();
     setMaterials((list) => [saved, ...(list ?? []).filter((m) => m.id !== saved.id)]);
     toast({ title: id ? `Material #${saved.number} updated` : `Material #${saved.number} added`, description: id ? undefined : 'Write this number on the material.' });
-    return true;
+    return saved;
   };
 
   const remove = async (m: Material): Promise<boolean> => {
@@ -237,15 +237,71 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props)
   );
 }
 
-function Field({ label, className = '', children }: { label: string; className?: string; children: ReactNode }) {
+// Colors of the Access ADD_NEW MAT form.
+const FORM = {
+  body: '#f4b183', // peach
+  top: '#00b0f0', // blue title bar
+  title: '#ffff66', // yellow title box
+  green: '#2ecc71', // Add Record
+};
+const FLABEL = 'text-[13px] font-semibold italic text-black whitespace-nowrap';
+const FINPUT =
+  'h-7 w-full rounded-sm border border-[#a6a6a6] bg-white px-2 text-[13px] font-bold italic text-black outline-none focus:ring-2 focus:ring-[#00b0f0]/60';
+
+/** One label / field row of the Access form. */
+function Row({ label, labelClass = '', children }: { label: string; labelClass?: string; children: ReactNode }) {
   return (
-    <div className={`min-w-0 ${className}`}>
-      <span className={LABEL}>{label}</span>
-      {children}
+    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-2">
+      <span className={`${FLABEL} ${labelClass}`}>{label}</span>
+      <div className="min-w-0">{children}</div>
     </div>
   );
 }
 
+/** Material label: the number big, and what the material is. */
+function printLabel(m: Material) {
+  const rows = (
+    [
+      ['TYPE', m.shape],
+      ['GRADE', m.type],
+      ['SPEC', m.spec],
+      ['SIZE', [m.od && `OD ${m.od}`, m.innerD && `ID ${m.innerD}`, m.length && `L ${m.length}`].filter(Boolean).join(' × ')],
+      ['QTY', m.qty],
+      ['HEAT#', m.heat],
+      ['PO#', m.poNumber],
+      ['JOB#', m.jobNumber],
+      ['PLACE', m.place],
+      ['IN', fmtDate(m.dateIn)],
+    ] as const
+  )
+    .filter(([, v]) => v)
+    .map(([k, v]) => `<tr><th>${k}</th><td>${escHtml(v)}</td></tr>`)
+    .join('');
+  printHtml(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Material ${m.number}</title>
+    <style>
+      @page { margin: 10mm; }
+      * { box-sizing: border-box; }
+      .print-page { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
+      .label { max-width: 90mm; margin: 0 auto; border: 2px solid #000; border-radius: 8px; padding: 14px; }
+      .title { font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; text-align: center; margin-bottom: 6px; }
+      .num { text-align: center; font-size: 64px; font-weight: 900; line-height: 1; margin: 0 0 12px; }
+      .num small { display: block; font-size: 11px; font-weight: 700; letter-spacing: 2px; margin-bottom: 4px; }
+      table { width: 100%; border-collapse: collapse; font-size: 12px; }
+      th { text-align: left; white-space: nowrap; padding: 3px 8px 3px 0; vertical-align: top; width: 1%; }
+      td { padding: 3px 0; border-bottom: 1px solid #bbb; word-break: break-word; }
+    </style></head><body>
+    <div class="label">
+      <div class="title">J&amp;F Machine Shop — Material</div>
+      <div class="num"><small>MATERIAL #</small>${m.number}</div>
+      <table>${rows}</table>
+    </div>
+  </body></html>`);
+}
+
+/**
+ * Add / open a material, laid out like the Access ADD_NEW MAT form: the
+ * fields down the left in the same order, the material number big on the right.
+ */
 function MaterialForm({
   material,
   options,
@@ -255,87 +311,166 @@ function MaterialForm({
 }: {
   material: Material | Record<string, never>;
   options: { types: string[]; specs: string[]; places: string[]; employees: string[] };
-  onSave: (data: MaterialInput, id?: string) => Promise<boolean>;
+  onSave: (data: MaterialInput, id?: string) => Promise<Material | null>;
   onDelete: (m: Material) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const existing = 'id' in material ? (material as Material) : null;
+  const [existing, setExisting] = useState<Material | null>('id' in material ? (material as Material) : null);
   const [d, setD] = useState<MaterialInput>(() =>
-    existing ? { ...existing } : { active: true, dateIn: new Date().toLocaleDateString('en-CA'), qty: '1' }
+    existing ? { ...existing } : { active: true, dateIn: new Date().toLocaleDateString('en-CA'), qty: '1', shape: 'SOLID' }
   );
   const [saving, setSaving] = useState(false);
-  const set = (k: keyof MaterialInput) => (e: { target: { value: string } }) => setD((x) => ({ ...x, [k]: e.target.value }));
-  const text = (k: keyof MaterialInput, list?: string, upper = true) => (
-    <Input
-      className="h-9"
-      list={list}
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const text = (k: keyof MaterialInput, opts: { list?: string; className?: string; upper?: boolean } = {}) => (
+    <input
+      className={`${FINPUT} ${opts.className ?? ''}`}
+      list={opts.list}
       value={String(d[k] ?? '')}
-      onChange={(e) => setD((x) => ({ ...x, [k]: upper ? e.target.value.toUpperCase() : e.target.value }))}
+      onChange={(e) => setD((x) => ({ ...x, [k]: opts.upper === false ? e.target.value : e.target.value.toUpperCase() }))}
     />
   );
 
-  const submit = async () => {
+  /** Saves; a new material stays open with its new number. */
+  const submit = async (): Promise<Material | null> => {
     setSaving(true);
-    const ok = await onSave(d, existing?.id);
+    const saved = await onSave(d, existing?.id);
     setSaving(false);
-    if (ok) onClose();
+    if (saved) {
+      setExisting(saved);
+      setD({ ...saved });
+    }
+    return saved;
   };
 
+  // Prints what's on the form; a new material is saved first, so the label has its number.
+  const print = async () => {
+    if (existing) return printLabel({ ...existing, ...d });
+    const m = await submit();
+    if (m) printLabel(m);
+  };
+
+  const big = existing ? String(existing.number) : 'NEW';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-background/80 backdrop-blur-sm">
-      <div className="bg-card w-full max-w-3xl rounded-2xl shadow-2xl border border-border max-h-[94vh] overflow-y-auto">
-        <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3 sticky top-0 bg-card z-10">
-          <div className="flex items-center gap-3">
-            <div className="bg-primary p-2 rounded-lg">
-              <Boxes size={18} className="text-primary-foreground" />
-            </div>
-            <div>
-              <h2 className="font-bold text-lg leading-tight">{existing ? `Material #${existing.number}` : 'New Material'}</h2>
-              <p className="text-[11px] text-muted-foreground">
-                {existing
-                  ? existing.oldCode
-                    ? `Old Access CODE: ${existing.oldCode}`
-                    : 'Material stock'
-                  : 'It gets the next material number when you save.'}
-              </p>
-            </div>
-          </div>
-          <button onClick={onClose} className="hover:bg-muted p-2 rounded-lg text-muted-foreground" aria-label="Close">
-            <X size={20} />
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/40 backdrop-blur-[2px]">
+      <div className="w-full max-w-[44rem] max-h-[96vh] overflow-y-auto rounded-md border border-[#7f7f7f] shadow-2xl" style={{ background: FORM.body }}>
+        {/* Title bar */}
+        <div className="flex items-center justify-between bg-white px-3 py-1.5 border-b border-[#bfbfbf]">
+          <span className="text-[13px] text-black">{existing ? `MATERIAL #${existing.number}` : 'ADD_NEW MAT'}</span>
+          <button onClick={onClose} className="p-1 text-black/70 hover:text-black" aria-label="Close">
+            <X size={18} />
           </button>
         </div>
+        <div className="flex items-center justify-between gap-3 px-3 py-2" style={{ background: FORM.top }}>
+          <span className="px-3 py-1 text-xl italic font-semibold text-red-600" style={{ background: FORM.title }}>
+            {existing ? 'MATERIAL RECORD' : 'ADD NEW MATERIAL'}
+          </span>
+          <div className="text-right text-[13px] text-[#1f3864] leading-tight">
+            <div>{now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</div>
+            <div>{now.toLocaleTimeString('en-US')}</div>
+          </div>
+        </div>
 
-        <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <Field label="Mat #">
-            <Input className="h-9 font-bold" readOnly value={existing ? String(existing.number) : '(next)'} />
-          </Field>
-          <Field label="Qty">{text('qty')}</Field>
-          <Field label="Type" className="col-span-2">{text('type', 'mat-types')}</Field>
-          <Field label="Spec" className="col-span-2 sm:col-span-3">{text('spec', 'mat-specs')}</Field>
-          <Field label="Shape">{text('shape', 'mat-shapes')}</Field>
-          <Field label="OD">{text('od')}</Field>
-          <Field label="ID">{text('innerD')}</Field>
-          <Field label="Length">{text('length')}</Field>
-          <Field label="Heat#">{text('heat')}</Field>
-          <Field label="PO#">{text('poNumber')}</Field>
-          <Field label="JOB# (REF J&F)">{text('jobNumber')}</Field>
-          <Field label="Place">{text('place', 'mat-places')}</Field>
-          <Field label="Employee">{text('employee', 'mat-employees')}</Field>
-          <Field label="Date In">
-            <Input type="date" className="h-9" value={d.dateIn ?? ''} onChange={set('dateIn')} />
-          </Field>
-          <Field label="In stock">
-            <label className="flex h-9 items-center gap-2 text-sm font-semibold cursor-pointer">
-              <input type="checkbox" className="h-4 w-4 accent-green-600" checked={d.active !== false} onChange={(e) => setD((x) => ({ ...x, active: e.target.checked, ...(e.target.checked ? { dateOut: '' } : {}) }))} />
-              {d.active !== false ? 'ACTIVE' : 'OUT'}
+        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_15rem] gap-4 p-3">
+          {/* Fields, in the Access order */}
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={submit}
+              disabled={saving}
+              className="mb-1 inline-flex h-7 items-center gap-1.5 rounded px-6 text-[13px] font-bold italic text-black shadow hover:brightness-95 disabled:opacity-60"
+              style={{ background: FORM.green }}
+            >
+              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+              {existing ? 'Save Record' : 'Add Record'}
+            </button>
+            <Row label="CLASE">{text('shape', { list: 'mat-shapes', className: 'max-w-[10rem]' })}</Row>
+            <Row label="TYPEE">{text('type', { list: 'mat-types' })}</Row>
+            <Row label="SPECT">{text('spec', { list: 'mat-specs' })}</Row>
+            <Row label="QTY">{text('qty', { className: 'max-w-[8rem]' })}</Row>
+            <Row label="OD">{text('od', { className: 'max-w-[8rem]' })}</Row>
+            <Row label="ID">{text('innerD', { className: 'max-w-[8rem]' })}</Row>
+            <Row label="LONG">{text('length', { className: 'max-w-[8rem]' })}</Row>
+            <Row label="HEAT">{text('heat', { className: 'max-w-[13rem] !text-red-600' })}</Row>
+            <Row label="REF_JF">{text('jobNumber', { className: 'max-w-[13rem]' })}</Row>
+            <Row label="PO">{text('poNumber', { className: 'max-w-[13rem]' })}</Row>
+            <Row label="PLACE">{text('place', { list: 'mat-places', className: 'max-w-[13rem]' })}</Row>
+            <Row label="NUMBER">
+              <div className="flex h-10 max-w-[13rem] items-center justify-center rounded-sm border border-[#a6a6a6] bg-white text-2xl font-black italic text-black">
+                {existing ? existing.number : <span className="text-sm font-semibold not-italic text-black/50">(next number)</span>}
+              </div>
+            </Row>
+            <Row label="EMP">{text('employee', { list: 'mat-employees', className: 'max-w-[13rem]' })}</Row>
+            <Row label="IN">
+              <input type="date" className={`${FINPUT} max-w-[13rem] not-italic`} value={d.dateIn ?? ''} onChange={(e) => setD((x) => ({ ...x, dateIn: e.target.value }))} />
+            </Row>
+            <Row label="EXIT" labelClass="!text-red-600 !text-lg !font-bold !not-italic">
+              <input
+                type="date"
+                className={`${FINPUT} max-w-[13rem] not-italic`}
+                value={d.dateOut ?? ''}
+                onChange={(e) => setD((x) => ({ ...x, dateOut: e.target.value }))}
+                title="Filled in by itself when ACTIVE is turned off"
+              />
+            </Row>
+            <Row label="NOTAS">
+              <textarea
+                rows={3}
+                className="w-full rounded-sm border border-[#a6a6a6] bg-white px-2 py-1 text-[13px] font-bold italic text-black outline-none focus:ring-2 focus:ring-[#00b0f0]/60"
+                value={d.notes ?? ''}
+                onChange={(e) => setD((x) => ({ ...x, notes: e.target.value }))}
+              />
+            </Row>
+          </div>
+
+          {/* Number, ACTIVE and the buttons */}
+          <div className="flex flex-col gap-3 sm:pt-28">
+            <label className="flex items-center gap-2 self-end text-[13px] font-semibold text-black cursor-pointer select-none">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-[#1f3864]"
+                checked={d.active !== false}
+                onChange={(e) => setD((x) => ({ ...x, active: e.target.checked, ...(e.target.checked ? { dateOut: '' } : {}) }))}
+              />
+              ACTIVE
             </label>
-          </Field>
-          <Field label="Date Out">
-            <Input type="date" className="h-9" value={d.dateOut ?? ''} onChange={set('dateOut')} title="Filled in by itself when it's marked OUT" />
-          </Field>
-          <Field label="Notes" className="col-span-2 sm:col-span-4">
-            <Textarea rows={3} value={d.notes ?? ''} onChange={set('notes')} />
-          </Field>
+            <div className="flex h-24 items-center justify-center rounded-sm border border-[#a6a6a6] bg-white">
+              <span className={`font-black italic text-[#3a3a3a] ${existing ? 'text-6xl' : 'text-3xl'}`}>{big}</span>
+            </div>
+            {existing?.oldCode && <p className="text-center text-[11px] text-black/70">Old Access CODE: {existing.oldCode}</p>}
+            <div className="mt-auto flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={print}
+                disabled={saving}
+                className="h-16 w-16 rounded-sm bg-[#e8202a] text-[13px] font-bold italic text-black shadow hover:brightness-95 disabled:opacity-60"
+                title={existing ? 'Print the material label' : 'Saves the new material (to get its number), then prints its label'}
+              >
+                Print
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-16 w-16 rounded-sm bg-[#ffff00] text-[13px] font-bold italic leading-tight text-red-600 shadow hover:brightness-95"
+              >
+                Close Form
+              </button>
+            </div>
+            {existing && (
+              <button
+                type="button"
+                className="self-end inline-flex items-center gap-1 text-[12px] font-semibold text-red-800 hover:underline"
+                onClick={async () => (await onDelete(existing)) && onClose()}
+              >
+                <Trash2 size={13} /> Delete material
+              </button>
+            )}
+          </div>
         </div>
 
         <datalist id="mat-types">{options.types.map((o) => <option key={o} value={o} />)}</datalist>
@@ -343,24 +478,6 @@ function MaterialForm({
         <datalist id="mat-places">{options.places.map((o) => <option key={o} value={o} />)}</datalist>
         <datalist id="mat-employees">{options.employees.map((o) => <option key={o} value={o} />)}</datalist>
         <datalist id="mat-shapes">{MATERIAL_SHAPES.map((o) => <option key={o} value={o} />)}</datalist>
-
-        <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
-          {existing && (
-            <Button
-              variant="ghost"
-              className="mr-auto gap-1.5 text-red-700 font-semibold"
-              onClick={async () => (await onDelete(existing)) && onClose()}
-            >
-              <Trash2 size={15} /> Delete
-            </Button>
-          )}
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={saving} className="gap-1.5">
-            {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save
-          </Button>
-        </div>
       </div>
     </div>
   );
