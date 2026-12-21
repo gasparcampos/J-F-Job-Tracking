@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 
 export async function GET() {
   try {
-    const parts = await extraPartsDB.findAll();
+    const parts = await extraPartsDB.findAll({ live: true });
     return NextResponse.json(parts);
   } catch (error) {
     console.error('Error fetching extra parts:', error);

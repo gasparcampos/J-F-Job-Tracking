@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 
 export async function GET() {
   try {
-    const fixtures = await fixturesDB.findAll();
+    const fixtures = await fixturesDB.findAll({ live: true });
     return NextResponse.json(fixtures);
   } catch (error) {
     console.error('Error fetching fixtures:', error);

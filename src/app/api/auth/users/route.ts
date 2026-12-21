@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 // Public on purpose (the login screen needs it) — names only, nothing else.
 export async function GET() {
   try {
-    const users = await usersDB.listAll();
+    const users = await usersDB.listAll({ live: true });
     return NextResponse.json(
       users
         .filter((u) => u.isActive && u.role && u.hasPin)

@@ -31,6 +31,9 @@ interface LiveState {
   hash: number;
   // collection/docId -> that doc's hash contribution
   entries: Map<string, number>;
+  // collection -> docId -> the doc's data, as the listener last saw it. The
+  // list endpoints serve from here instead of re-reading Firestore.
+  docs: Map<string, Map<string, FirebaseFirestore.DocumentData>>;
   ready: Promise<void>;
   // Collections whose listener has delivered at least one snapshot.
   loaded: Set<string>;
@@ -46,6 +49,7 @@ function start(): LiveState {
   const state: LiveState = {
     hash: 0,
     entries: new Map(),
+    docs: new Map(COLLECTIONS.map((c) => [c, new Map()])),
     ready: new Promise<void>((r) => (resolveReady = r)),
     loaded: new Set(),
     unsubscribers: [],
@@ -62,6 +66,9 @@ function start(): LiveState {
             state.hash ^= old;
             state.entries.delete(key);
           }
+          const docs = state.docs.get(col)!;
+          if (change.type === 'removed') docs.delete(change.doc.id);
+          else docs.set(change.doc.id, change.doc.data());
           if (change.type !== 'removed') {
             const t = change.doc.updateTime?.toMillis() ?? 0;
             const h = fnv(`${key}@${t}`);
@@ -101,4 +108,22 @@ export async function getLiveVersion(): Promise<string | null> {
   await Promise.race([state.ready, new Promise((r) => setTimeout(r, 8000))]);
   if (state.failed || state.loaded.size < COLLECTIONS.length) return null;
   return `${state.hash.toString(36)}.${state.entries.size}`;
+}
+
+/**
+ * Every document of a watched collection, straight from this server's
+ * listener (no Firestore reads). null when the listener isn't healthy:
+ * the caller then reads Firestore itself.
+ *
+ * Only for what the screens show (the list endpoints): the data is as new as
+ * the live version the screens poll, so a screen that reloads because the
+ * version changed always gets that change. Code that writes and then reads
+ * back must keep reading Firestore.
+ */
+export async function liveDocs(col: string): Promise<Array<{ id: string; data: FirebaseFirestore.DocumentData }> | null> {
+  if (!COLLECTIONS.includes(col)) return null;
+  const state = getState();
+  await Promise.race([state.ready, new Promise((r) => setTimeout(r, 8000))]);
+  if (state.failed || !state.loaded.has(col)) return null;
+  return [...state.docs.get(col)!].map(([id, data]) => ({ id, data }));
 }

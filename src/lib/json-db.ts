@@ -12,6 +12,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { formatDuration } from './utils';
 import { workingMsBetween, shiftForDepartment } from './work-hours';
 import { sameName } from './names';
+import { liveDocs } from './live-version';
 
 /** Thrown when a machinist tries to take an open-area job someone else already took. */
 export class JobTakenError extends Error {
@@ -167,6 +168,19 @@ const empsCol = () => firestore.collection(EMPLOYEES);
 const extraPartsCol = () => firestore.collection(EXTRA_PARTS);
 const fixturesCol = () => firestore.collection(FIXTURES);
 const gagesCol = () => firestore.collection(GAGES);
+
+/** For the screens' lists: `live` serves this server's listener copy (no reads). */
+type ListOpts = { live?: boolean };
+
+/** Every doc of a collection: from the listener when `live` and it's healthy, else read. */
+async function allDocs(col: () => FirebaseFirestore.CollectionReference, opts?: ListOpts) {
+  if (opts?.live) {
+    const docs = await liveDocs(col().id);
+    if (docs) return docs;
+  }
+  const snap = await col().get();
+  return snap.docs.map((d) => ({ id: d.id, data: d.data() }));
+}
 
 // ---------- Defaults / Seed data ----------
 
@@ -328,10 +342,8 @@ async function machinistNames(): Promise<string[]> {
 // ---------- jobsDB ----------
 
 export const jobsDB = {
-  async findAll(): Promise<StoredJob[]> {
-    const snap = await jobsCol().get();
-    const jobs: StoredJob[] = [];
-    snap.forEach((d) => jobs.push(docToJob(d.id, d.data())));
+  async findAll(opts?: ListOpts): Promise<StoredJob[]> {
+    const jobs = (await allDocs(jobsCol, opts)).map((d) => docToJob(d.id, d.data));
     return jobs.sort((a, b) => {
       if (a.departmentId !== b.departmentId) {
         return a.departmentId.localeCompare(b.departmentId);
@@ -770,11 +782,10 @@ export const jobsDB = {
 // ---------- departmentsDB ----------
 
 export const departmentsDB = {
-  async findAll(): Promise<StoredDepartment[]> {
-    const snap = await deptsCol().get();
+  async findAll(opts?: ListOpts): Promise<StoredDepartment[]> {
     const out: StoredDepartment[] = [];
-    snap.forEach((d) => {
-      const data = d.data();
+    (await allDocs(deptsCol, opts)).forEach((d) => {
+      const data = d.data;
       out.push({
         id: d.id,
         name: data.name,
@@ -824,11 +835,10 @@ export const departmentsDB = {
 // ---------- employeesDB ----------
 
 export const employeesDB = {
-  async findAll(): Promise<StoredEmployee[]> {
-    const snap = await empsCol().get();
+  async findAll(opts?: ListOpts): Promise<StoredEmployee[]> {
     const out: StoredEmployee[] = [];
-    snap.forEach((d) => {
-      const data = d.data();
+    (await allDocs(empsCol, opts)).forEach((d) => {
+      const data = d.data;
       if (data.isActive === false) return;
       out.push({
         id: d.id,
@@ -916,10 +926,8 @@ const publicUser = ({ id, name, isActive, role, departmentIds, hasPin }: StoredU
 
 export const usersDB = {
   /** Every employee record (inactive included) with its login settings. */
-  async listAll(): Promise<StoredUser[]> {
-    const snap = await empsCol().get();
-    const out: StoredUser[] = [];
-    snap.forEach((d) => out.push(publicUser(docToUserAuth(d.id, d.data()))));
+  async listAll(opts?: ListOpts): Promise<StoredUser[]> {
+    const out = (await allDocs(empsCol, opts)).map((d) => publicUser(docToUserAuth(d.id, d.data)));
     return out.sort((a, b) => a.name.localeCompare(b.name));
   },
 
@@ -978,10 +986,8 @@ function docToExtraPart(id: string, data: FirebaseFirestore.DocumentData): Store
 }
 
 export const extraPartsDB = {
-  async findAll(): Promise<StoredExtraPart[]> {
-    const snap = await extraPartsCol().get();
-    const out: StoredExtraPart[] = [];
-    snap.forEach((d) => out.push(docToExtraPart(d.id, d.data())));
+  async findAll(opts?: ListOpts): Promise<StoredExtraPart[]> {
+    const out = (await allDocs(extraPartsCol, opts)).map((d) => docToExtraPart(d.id, d.data));
     // Newest first; toggling active doesn't move the row around.
     return out.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   },
@@ -1088,10 +1094,8 @@ function pickFixtureFields(data: Record<string, unknown>, fields: readonly strin
 // Fixtures and Gages are stored the same way, each in its own collection.
 function makeShelfDB<T extends StoredFixture>(col: () => FirebaseFirestore.CollectionReference, fields: readonly string[]) {
   return {
-    async findAll(): Promise<T[]> {
-      const snap = await col().get();
-      const out: T[] = [];
-      snap.forEach((d) => out.push(docToFixture<T>(d.id, d.data(), fields)));
+    async findAll(opts?: ListOpts): Promise<T[]> {
+      const out = (await allDocs(col, opts)).map((d) => docToFixture<T>(d.id, d.data, fields));
       // Newest first; toggling active doesn't move the row around.
       return out.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     },
@@ -1156,7 +1160,12 @@ export const gagesDB = makeShelfDB<StoredGage>(gagesCol, GAGE_FIELDS);
  * Seeds defaults if collections are empty. Safe to call on every request —
  * it bails out quickly when data already exists.
  */
+// Once this server has seen departments and employees, they stay (seeding
+// only matters on an empty database), so skip the check from then on.
+const seeded = globalThis as unknown as { __jfSeeded?: boolean };
+
 export async function seedDB(): Promise<void> {
+  if (seeded.__jfSeeded) return;
   const [deptsSnap, empsSnap] = await Promise.all([
     deptsCol().limit(1).get(),
     empsCol().limit(1).get(),
@@ -1183,6 +1192,7 @@ export async function seedDB(): Promise<void> {
   }
 
   if (tasks.length) await Promise.all(tasks);
+  seeded.__jfSeeded = true;
 }
 
 /**

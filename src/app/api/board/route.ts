@@ -12,7 +12,7 @@ export const runtime = 'nodejs';
  */
 export async function GET() {
   try {
-    const [jobs, depts, users] = await Promise.all([jobsDB.findAll(), departmentsDB.findAll(), usersDB.listAll()]);
+    const [jobs, depts, users] = await Promise.all([jobsDB.findAll({ live: true }), departmentsDB.findAll({ live: true }), usersDB.listAll({ live: true })]);
 
     const machinists = users.filter((u) => u.isActive && u.role === 'machinist' && u.hasPin);
     const departments = visibleDepartments(depts)

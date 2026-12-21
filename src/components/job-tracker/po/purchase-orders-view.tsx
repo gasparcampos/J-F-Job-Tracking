@@ -71,6 +71,11 @@ interface Props {
   onOpenJob?: (job: Job) => void;
 }
 
+// The last PO list this page downloaded (~4 MB). Kept while the page is open,
+// so coming back to the POs tab shows it at once and only asks the server
+// whether it changed.
+let lastList: { etag: string; pos: PoSummary[]; lookups: PoLookups } | null = null;
+
 /**
  * The Access PO system inside the tracker. OUTSIDE = the POs still out
  * (Access startup screen), OLD FILES = every PO (MAIN-VIEW), SUPPLIERS,
@@ -78,8 +83,8 @@ interface Props {
  */
 export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOpenPoHandled, onCountChange, onBack, onOpenJob }: Props) {
   const [view, setView] = useState<View>('outside');
-  const [pos, setPos] = useState<PoSummary[] | null>(null);
-  const [lookups, setLookups] = useState<PoLookups>(EMPTY_LOOKUPS);
+  const [pos, setPos] = useState<PoSummary[] | null>(lastList?.pos ?? null);
+  const [lookups, setLookups] = useState<PoLookups>(lastList?.lookups ?? EMPTY_LOOKUPS);
   const [error, setError] = useState('');
   const [poId, setPoId] = useState<string | null>(null);
   const [showSavings, setShowSavings] = useState(false);
@@ -92,7 +97,7 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
   const [supQ, setSupQ] = useState('');
 
   // The PO list is big (~7,000 rows): only re-read it when it changed (ETag).
-  const etagRef = useRef<string | null>(null);
+  const etagRef = useRef<string | null>(lastList?.etag ?? null);
   const load = useCallback(async () => {
     try {
       const p = await fetch('/api/pos', {
@@ -102,10 +107,12 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
       if (p.status === 304) return;
       const l = await fetch('/api/pos/lookups', { cache: 'no-store' });
       if (!p.ok || !l.ok) throw new Error();
-      const list = await p.json();
+      const list: PoSummary[] = await p.json();
+      const lk: PoLookups = await l.json();
       etagRef.current = p.headers.get('ETag');
+      if (etagRef.current) lastList = { etag: etagRef.current, pos: list, lookups: lk };
       setPos(list);
-      setLookups(await l.json());
+      setLookups(lk);
       setError('');
     } catch {
       setError('Could not load the purchase orders.');

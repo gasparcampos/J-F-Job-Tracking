@@ -201,8 +201,36 @@ async function bumpVersion(): Promise<void> {
 }
 
 const g = globalThis as unknown as {
-  __jfPoCache?: { version: number; list: PoSummary[]; prints: PrintRef[]; specs: SpecUse[] };
+  __jfPoCache?: {
+    version: number;
+    list: PoSummary[];
+    prints: PrintRef[];
+    specs: SpecUse[];
+    /** Every PO, by id, and the newest updatedAt among them (for the catch-up read). */
+    byId: Map<string, PurchaseOrder>;
+    newest: string;
+    /** When every PO was last read in full. */
+    fullAt: number;
+    /** PO deletes counted at that full read (a delete means reading everything again). */
+    deletes: number;
+  };
 };
+
+// Catch-up reads look back this far past the newest updatedAt seen, in case
+// two servers' clocks differ a little.
+const CATCH_UP_MARGIN_MS = 10 * 60 * 1000;
+// Read every PO again at least this often, to pick up anything the catch-up
+// read can't see (e.g. a bulk import that kept old updatedAt values).
+const FULL_READ_MS = 6 * 60 * 60 * 1000;
+
+function newestUpdate(docs: Array<FirebaseFirestore.DocumentData>, from = ''): string {
+  let newest = from;
+  for (const d of docs) {
+    const u = typeof d.updatedAt === 'string' ? d.updatedAt : '';
+    if (u > newest) newest = u;
+  }
+  return newest;
+}
 
 /**
  * A print / part seen on a past PO (header DWG# & Part, or a line's PART#),
@@ -275,6 +303,12 @@ export function searchPrints(prints: PrintRef[], q: string, mode: 'dwg' | 'part'
     .sort((a, b) => Number(b.starts) - Number(a.starts))
     .slice(0, limit)
     .map((h) => h.p);
+}
+
+/** How many POs were ever deleted in the app (a PO list cache made before one is out of date). */
+async function deleteCount(): Promise<number> {
+  const s = await stateRef().get();
+  return Number(s.data()?.poDeletes ?? 0);
 }
 
 async function currentVersion(): Promise<number> {
@@ -494,10 +528,38 @@ export const purchaseOrdersDB = {
     const version = knownVersion ?? (await currentVersion());
     const cached = g.__jfPoCache;
     if (cached && cached.version === version && cached.specs) return cached;
-    const snap = await posCol().get();
-    const pos = snap.docs.map((d) => docToPo(d.id, d.data())).sort((a, b) => b.poNumber - a.poNumber);
-    g.__jfPoCache = { version, list: pos.map(toSummary), prints: printsOf(pos), specs: specsOf(pos) };
-    return g.__jfPoCache;
+
+    const build = (byId: Map<string, PurchaseOrder>, newest: string, fullAt: number, deletes: number) => {
+      const pos = [...byId.values()].sort((a, b) => b.poNumber - a.poNumber);
+      g.__jfPoCache = { version, list: pos.map(toSummary), prints: printsOf(pos), specs: specsOf(pos), byId, newest, fullAt, deletes };
+      return g.__jfPoCache;
+    };
+
+    // Something changed since this server last read the list: read only the
+    // POs saved since then (every save stamps updatedAt), not all ~7,000.
+    // A count of the collection catches deletes; if it doesn't add up, or the
+    // cache is old, read everything again.
+    if (cached && cached.newest && Date.now() - cached.fullAt < FULL_READ_MS) {
+      try {
+        const since = new Date(Date.parse(cached.newest) - CATCH_UP_MARGIN_MS).toISOString();
+        const [changed, count, deletes] = await Promise.all([
+          posCol().where('updatedAt', '>', since).get(),
+          posCol().count().get(),
+          deleteCount(),
+        ]);
+        const byId = new Map(cached.byId);
+        for (const d of changed.docs) byId.set(d.id, docToPo(d.id, d.data()));
+        if (deletes === cached.deletes && byId.size === count.data().count) {
+          return build(byId, newestUpdate(changed.docs.map((d) => d.data()), cached.newest), cached.fullAt, deletes);
+        }
+      } catch (e) {
+        console.error('PO catch-up read failed, reading every PO:', e);
+      }
+    }
+
+    const [deletes, snap] = await Promise.all([deleteCount(), posCol().get()]);
+    const byId = new Map(snap.docs.map((d) => [d.id, docToPo(d.id, d.data())] as const));
+    return build(byId, newestUpdate(snap.docs.map((d) => d.data())), Date.now(), deletes);
   },
 
   /** DWG# / PART# seen on past POs (cached with the list). */
@@ -592,6 +654,7 @@ export const purchaseOrdersDB = {
     const ref = posCol().doc(String(id));
     if (!(await ref.get()).exists) return false;
     await ref.delete();
+    await stateRef().set({ poDeletes: FieldValue.increment(1) }, { merge: true });
     await bumpVersion();
     return true;
   },

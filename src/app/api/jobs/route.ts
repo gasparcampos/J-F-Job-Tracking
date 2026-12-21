@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 export async function GET() {
   try {
     await seedDB();
-    const jobs = await jobsDB.findAll();
+    const jobs = await jobsDB.findAll({ live: true });
     return NextResponse.json(jobs);
   } catch (error) {
     console.error('Error fetching jobs:', error);

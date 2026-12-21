@@ -5,7 +5,7 @@ export const runtime = 'nodejs';
 
 export async function GET() {
   try {
-    const gages = await gagesDB.findAll();
+    const gages = await gagesDB.findAll({ live: true });
     return NextResponse.json(gages);
   } catch (error) {
     console.error('Error fetching gages:', error);
