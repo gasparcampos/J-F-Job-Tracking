@@ -121,7 +121,9 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props)
   return (
     <div className="access-look rounded-lg overflow-hidden border border-[#8c8c8c] shadow-xl" style={{ background: AX.bg }}>
       {/* Access search bar: MATERIAL [x][ search ][ADD_NEW] */}
-      <div className="flex flex-wrap items-center gap-0 px-4 py-4" style={{ background: AX.bar }}>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-4" style={{ background: AX.bar }}>
+        <span />
+        <div className="flex items-center">
         <span className="mr-6 text-sm font-bold italic" style={{ color: AX.head }}>
           MATERIAL
         </span>
@@ -150,7 +152,8 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props)
         >
           ADD_NEW
         </button>
-        <span className="ml-auto text-[11px] font-semibold" style={{ color: AX.head }}>
+        </div>
+        <span className="justify-self-end text-[11px] font-semibold" style={{ color: AX.head }}>
           {materials ? `${activeCount} in stock · ${materials.length - activeCount} out` : ''}
         </span>
       </div>
@@ -249,6 +252,18 @@ const FORM = {
 const FLABEL = 'text-[13px] font-semibold italic text-black whitespace-nowrap';
 const FINPUT =
   'h-7 w-full rounded-sm border border-[#a6a6a6] bg-white px-2 text-[13px] font-bold italic text-black outline-none focus:ring-2 focus:ring-[#00b0f0]/60';
+
+/**
+ * NOTAS with today's "UPDATE @ MM/DD/YY": replaces an UPDATE stamp already
+ * there, otherwise goes after what's written.
+ */
+function stampUpdate(notes = ''): string {
+  const t = new Date();
+  const stamp = `UPDATE @ ${String(t.getMonth() + 1).padStart(2, '0')}/${String(t.getDate()).padStart(2, '0')}/${String(t.getFullYear()).slice(2)}`;
+  const re = /UPDATE\s*@\s*\d{1,2}\/\d{1,2}\/\d{2,4}/i;
+  if (re.test(notes)) return notes.replace(re, stamp);
+  return notes.trim() ? `${notes.trim()} ${stamp}` : stamp;
+}
 
 /** One label / field row of the Access form. */
 function Row({ label, labelClass = '', children }: { label: string; labelClass?: string; children: ReactNode }) {
@@ -390,9 +405,9 @@ function MaterialForm({
   );
 
   /** Saves; a new material stays open with its new number. */
-  const submit = async (): Promise<Material | null> => {
+  const submit = async (data: MaterialInput = d): Promise<Material | null> => {
     setSaving(true);
-    const saved = await onSave(d, existing?.id);
+    const saved = await onSave(data, existing?.id);
     setSaving(false);
     if (saved) {
       setExisting(saved);
@@ -401,10 +416,10 @@ function MaterialForm({
     return saved;
   };
 
-  // Prints what's on the form; a new material is saved first, so the label has its number.
+  // Printing stamps NOTAS with "UPDATE @ <today>" (as in Access) and saves,
+  // so a new material also gets its number before the label prints.
   const print = async () => {
-    if (existing) return printLabel({ ...existing, ...d });
-    const m = await submit();
+    const m = await submit({ ...d, notes: stampUpdate(d.notes) });
     if (m) printLabel(m);
   };
 
@@ -435,7 +450,7 @@ function MaterialForm({
           <div className="space-y-1.5">
             <button
               type="button"
-              onClick={submit}
+              onClick={() => submit()}
               disabled={saving}
               className="mb-1 inline-flex h-7 items-center gap-1.5 rounded px-6 text-[13px] font-bold italic text-black shadow hover:brightness-95 disabled:opacity-60"
               style={{ background: FORM.green }}
@@ -543,7 +558,7 @@ function MaterialForm({
                 onClick={print}
                 disabled={saving}
                 className="h-16 w-16 rounded-sm bg-[#e8202a] text-[13px] font-bold italic text-black shadow hover:brightness-95 disabled:opacity-60"
-                title={existing ? 'Print the material label' : 'Saves the new material (to get its number), then prints its label'}
+                title="Writes UPDATE @ today in NOTAS, saves, then prints the label"
               >
                 Print
               </button>
