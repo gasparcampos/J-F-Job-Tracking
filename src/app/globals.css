@@ -438,3 +438,14 @@
 .jf-brand tbody tr:nth-child(even) {
   background-color: rgba(255, 255, 255, 0.035);
 }
+
+/* Material tab: keeps the gray / blue look of the Access frmSearch form. */
+.jf-brand .access-look thead tr,
+.jf-brand .access-look thead tr:hover {
+  background-color: #bfbfbf;
+  border-color: #bfbfbf;
+}
+.jf-brand .access-look thead th {
+  color: #2e3192;
+  font-weight: 400;
+}

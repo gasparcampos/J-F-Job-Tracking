@@ -1,17 +1,31 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Boxes, Loader2, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
+import { Boxes, Loader2, Save, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { MATERIAL_SHAPES, type Material, type MaterialInput } from '@/types/material';
 
-const HEAD = 'px-2.5 py-3 text-left text-[10px] font-semibold text-muted-foreground uppercase tracking-widest whitespace-nowrap';
-const CELL = 'px-2.5 py-2 text-xs';
 const LABEL = 'text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block';
 const PAGE = 200;
+
+// Colors of the Access frmSearch form.
+const AX = {
+  bg: '#bfbfbf', // rows / page
+  bar: '#b3b3b3', // search bar
+  out: '#a6a6a6', // rows no longer in stock
+  head: '#2e3192', // MATERIAL, column titles
+  text: '#2f3a9e', // cell text
+  link: '#1e3fc4', // material number
+  green: '#22b14c', // QTY in stock
+};
+const AXH = 'px-2 py-2 text-[15px] font-normal whitespace-nowrap';
+const AXC = 'px-2 py-1.5 border-r border-[#e6e6e6] text-xs';
+
+/** QTY as a number, for sorting ("0000" -> 0, "12\"" -> 12). */
+const qtyNum = (m: Material) => parseFloat(String(m.qty ?? '').replace(/[^\d.]/g, '')) || 0;
 
 /** YYYY-MM-DD -> MM/DD/YYYY */
 const fmtDate = (d?: string) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}` : d ?? '');
@@ -38,7 +52,8 @@ interface Props {
 export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props) {
   const { toast } = useToast();
   const [materials, setMaterials] = useState<Material[] | null>(null);
-  const [activeOnly, setActiveOnly] = useState(true);
+  // The MATERIAL search box (Access frmSearch).
+  const [find, setFind] = useState('');
   const [limit, setLimit] = useState(PAGE);
   // null = closed, {} = new, Material = editing.
   const [editing, setEditing] = useState<Material | Record<string, never> | null>(null);
@@ -58,11 +73,16 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props)
   const activeCount = useMemo(() => (materials ?? []).filter((m) => m.active).length, [materials]);
   useEffect(() => onCountChange?.(activeCount), [activeCount, onCountChange]);
 
+  // In stock on top (most pieces first, like Access), then everything that
+  // already left, newest number first. The MATERIAL box and the board's
+  // search box both filter.
   const shown = useMemo(() => {
-    const words = searchQuery.trim().toUpperCase().split(/\s+/).filter(Boolean);
-    return (materials ?? []).filter((m) => (!activeOnly || m.active) && words.every((w) => searchText(m).includes(w)));
-  }, [materials, activeOnly, searchQuery]);
-  useEffect(() => setLimit(PAGE), [searchQuery, activeOnly]);
+    const words = `${searchQuery} ${find}`.trim().toUpperCase().split(/\s+/).filter(Boolean);
+    return (materials ?? [])
+      .filter((m) => words.every((w) => searchText(m).includes(w)))
+      .sort((a, b) => Number(b.active) - Number(a.active) || (a.active ? qtyNum(b) - qtyNum(a) : 0) || b.number - a.number);
+  }, [materials, searchQuery, find]);
+  useEffect(() => setLimit(PAGE), [searchQuery, find]);
 
   // What's been used before, to pick from in the form.
   const options = useMemo(() => {
@@ -82,120 +102,137 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange }: Props)
       return false;
     }
     const saved: Material = await res.json();
-    setMaterials((list) => {
-      const rest = (list ?? []).filter((m) => m.id !== saved.id);
-      return [saved, ...rest].sort((a, b) => b.number - a.number);
-    });
+    setMaterials((list) => [saved, ...(list ?? []).filter((m) => m.id !== saved.id)]);
     toast({ title: id ? `Material #${saved.number} updated` : `Material #${saved.number} added`, description: id ? undefined : 'Write this number on the material.' });
     return true;
   };
 
-  const remove = async (m: Material) => {
-    if (!window.confirm(`Delete material #${m.number}? This cannot be undone.`)) return;
+  const remove = async (m: Material): Promise<boolean> => {
+    if (!window.confirm(`Delete material #${m.number}? This cannot be undone.`)) return false;
     const res = await fetch(`/api/materials/${m.id}`, { method: 'DELETE' });
-    if (res.ok) {
-      setMaterials((list) => (list ?? []).filter((x) => x.id !== m.id));
-      toast({ title: `Material #${m.number} deleted` });
-    }
+    if (!res.ok) return false;
+    setMaterials((list) => (list ?? []).filter((x) => x.id !== m.id));
+    toast({ title: `Material #${m.number} deleted` });
+    return true;
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground cursor-pointer select-none">
-          <input type="checkbox" className="h-3.5 w-3.5 accent-primary" checked={activeOnly} onChange={(e) => setActiveOnly(e.target.checked)} />
-          In stock only
-        </label>
-        <span className="text-xs text-muted-foreground">
-          {materials ? `${shown.length} of ${materials.length} materials` : ''}
+    <div className="access-look rounded-lg overflow-hidden border border-[#8c8c8c] shadow-xl" style={{ background: AX.bg }}>
+      {/* Access search bar: MATERIAL [x][ search ][ADD_NEW] */}
+      <div className="flex flex-wrap items-center gap-0 px-4 py-4" style={{ background: AX.bar }}>
+        <span className="mr-6 text-sm font-bold italic" style={{ color: AX.head }}>
+          MATERIAL
         </span>
-        <Button onClick={() => setEditing({})} size="sm" className="ml-auto gap-2 shadow-lg shadow-primary/30">
-          <Plus size={14} /> New Material
-        </Button>
+        <button
+          type="button"
+          onClick={() => setFind('')}
+          className="h-8 w-6 text-xs font-semibold text-red-600 underline"
+          style={{ background: '#d9c3dc' }}
+          title="Clear"
+        >
+          x
+        </button>
+        <input
+          value={find}
+          onChange={(e) => setFind(e.target.value)}
+          className="h-8 w-[18rem] max-w-[60vw] px-2 text-sm text-black outline-none focus:ring-2 focus:ring-green-700/40"
+          style={{ background: '#c6e0b4' }}
+          aria-label="Search materials"
+        />
+        <button
+          type="button"
+          onClick={() => setEditing({})}
+          className="h-8 px-2 text-[11px] font-semibold text-black hover:brightness-95"
+          style={{ background: '#00ff66' }}
+          title="New material (gets the next number)"
+        >
+          ADD_NEW
+        </button>
+        <span className="ml-auto text-[11px] font-semibold" style={{ color: AX.head }}>
+          {materials ? `${activeCount} in stock · ${materials.length - activeCount} out` : ''}
+        </span>
       </div>
 
-      <div className="w-full bg-card rounded-2xl border border-border shadow-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-muted/50 border-b border-border">
-              <tr>
-                <th className={HEAD}>Mat #</th>
-                <th className={`${HEAD} text-center`}>Qty</th>
-                <th className={HEAD}>Type</th>
-                <th className={HEAD}>Spec</th>
-                <th className={HEAD}>Shape</th>
-                <th className={HEAD}>OD</th>
-                <th className={HEAD}>ID</th>
-                <th className={HEAD}>Length</th>
-                <th className={HEAD}>Heat#</th>
-                <th className={HEAD}>PO#</th>
-                <th className={HEAD}>JOB#</th>
-                <th className={HEAD}>Place</th>
-                <th className={HEAD}>Date In</th>
-                <th className={HEAD}>Date Out</th>
-                <th className={`${HEAD} text-right`}>Actions</th>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-center">
+          <thead>
+            <tr style={{ color: AX.head }}>
+              <th className="px-2 py-2 text-xs font-bold w-16">{materials ? shown.length : ''}</th>
+              <th className={AXH}>TYPE</th>
+              <th className={AXH}>GRADE</th>
+              <th className={AXH}>SPEC</th>
+              <th className={AXH}>OD</th>
+              <th className={AXH}>ID</th>
+              <th className={AXH}>LONG</th>
+              <th className={AXH}>QTY</th>
+              <th className={AXH}>PLACE</th>
+              <th className={AXH}>HT#</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.slice(0, limit).map((m) => (
+              <tr
+                key={m.id}
+                className="border-t border-[#e6e6e6] hover:brightness-95"
+                style={{ background: m.active ? AX.bg : AX.out, color: AX.text }}
+              >
+                <td className="px-2 py-1.5 border-r border-[#e6e6e6]">
+                  <button
+                    type="button"
+                    onClick={() => setEditing(m)}
+                    title={m.oldCode ? `Old Access CODE: ${m.oldCode}` : 'Open'}
+                    className="text-[13px] underline underline-offset-2"
+                    style={{ color: AX.link }}
+                  >
+                    {m.number}
+                  </button>
+                </td>
+                <td className={AXC}>{m.shape}</td>
+                <td className={`${AXC} min-w-[9rem]`}>{m.type}</td>
+                <td className={`${AXC} min-w-[10rem] max-w-[15rem] text-[11px]`}>{m.spec}</td>
+                <td className={`${AXC} whitespace-nowrap`}>{m.od}</td>
+                <td className={`${AXC} whitespace-nowrap`}>{m.innerD}</td>
+                <td className={`${AXC} whitespace-nowrap`}>{m.length}</td>
+                <td
+                  className="px-2 py-1.5 border-r border-[#e6e6e6] text-[13px] font-bold w-16"
+                  style={m.active ? { background: AX.green, color: '#000' } : undefined}
+                  title={m.active ? 'In stock' : `Out${m.dateOut ? ` ${fmtDate(m.dateOut)}` : ''}`}
+                >
+                  {m.qty}
+                </td>
+                <td className={`${AXC} whitespace-nowrap`}>{m.place}</td>
+                <td className={`${AXC} text-[11px]`}>{m.heat}</td>
               </tr>
-            </thead>
-            <tbody>
-              {shown.slice(0, limit).map((m) => (
-                <tr key={m.id} className={`border-b border-border hover:bg-muted/30 ${m.active ? '' : 'opacity-60'}`}>
-                  <td className="px-2.5 py-2">
-                    <button
-                      type="button"
-                      onDoubleClick={() => setEditing(m)}
-                      title={m.oldCode ? `Old Access CODE: ${m.oldCode} · double-click to open` : 'Double-click to open'}
-                      className="font-bold text-sm text-primary underline underline-offset-2 select-none"
-                    >
-                      {m.number}
-                    </button>
-                  </td>
-                  <td className={`${CELL} text-center font-bold ${m.active ? 'bg-green-600 text-white' : ''}`}>{m.qty}</td>
-                  <td className={`${CELL} font-medium min-w-[8rem] max-w-[13rem]`}>{m.type}</td>
-                  <td className={`${CELL} min-w-[10rem] max-w-[16rem]`}>{m.spec}</td>
-                  <td className={CELL}>{m.shape}</td>
-                  <td className={`${CELL} whitespace-nowrap`}>{m.od}</td>
-                  <td className={`${CELL} whitespace-nowrap`}>{m.innerD}</td>
-                  <td className={`${CELL} whitespace-nowrap`}>{m.length}</td>
-                  <td className={CELL}>{m.heat}</td>
-                  <td className={CELL}>{m.poNumber}</td>
-                  <td className={CELL}>{m.jobNumber}</td>
-                  <td className={`${CELL} font-medium text-primary whitespace-nowrap`}>{m.place}</td>
-                  <td className={`${CELL} whitespace-nowrap`}>{fmtDate(m.dateIn)}</td>
-                  <td className={`${CELL} whitespace-nowrap`}>{fmtDate(m.dateOut)}</td>
-                  <td className="px-2.5 py-2">
-                    <div className="flex justify-end gap-1">
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-primary" title="Edit" onClick={() => setEditing(m)}>
-                        <Pencil size={15} />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-destructive" title="Delete" onClick={() => remove(m)}>
-                        <Trash2 size={15} />
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!materials ? (
-          <div className="p-16 flex justify-center text-muted-foreground">
-            <Loader2 className="animate-spin" />
-          </div>
-        ) : shown.length === 0 ? (
-          <div className="p-16 text-center">
-            <Boxes size={44} className="mx-auto mb-3 text-muted-foreground opacity-30" />
-            <p className="font-semibold uppercase text-[11px] tracking-widest text-muted-foreground">No materials</p>
-          </div>
-        ) : shown.length > limit ? (
-          <div className="p-3 text-center">
-            <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>
-              Show more ({shown.length - limit} left)
-            </Button>
-          </div>
-        ) : null}
+            ))}
+          </tbody>
+        </table>
       </div>
+      {!materials ? (
+        <div className="p-16 flex justify-center" style={{ color: AX.head }}>
+          <Loader2 className="animate-spin" />
+        </div>
+      ) : shown.length === 0 ? (
+        <div className="p-16 text-center" style={{ color: AX.head }}>
+          <Boxes size={44} className="mx-auto mb-3 opacity-40" />
+          <p className="font-semibold uppercase text-[11px] tracking-widest">No materials</p>
+        </div>
+      ) : shown.length > limit ? (
+        <div className="p-3 text-center">
+          <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>
+            Show more ({shown.length - limit} left)
+          </Button>
+        </div>
+      ) : null}
 
-      {editing && <MaterialForm material={editing} options={options} onSave={save} onClose={() => setEditing(null)} />}
+      {editing && (
+        <MaterialForm
+          material={editing}
+          options={options}
+          onSave={save}
+          onDelete={remove}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }
@@ -213,11 +250,13 @@ function MaterialForm({
   material,
   options,
   onSave,
+  onDelete,
   onClose,
 }: {
   material: Material | Record<string, never>;
   options: { types: string[]; specs: string[]; places: string[]; employees: string[] };
   onSave: (data: MaterialInput, id?: string) => Promise<boolean>;
+  onDelete: (m: Material) => Promise<boolean>;
   onClose: () => void;
 }) {
   const existing = 'id' in material ? (material as Material) : null;
@@ -305,7 +344,16 @@ function MaterialForm({
         <datalist id="mat-employees">{options.employees.map((o) => <option key={o} value={o} />)}</datalist>
         <datalist id="mat-shapes">{MATERIAL_SHAPES.map((o) => <option key={o} value={o} />)}</datalist>
 
-        <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-border px-5 py-3">
+          {existing && (
+            <Button
+              variant="ghost"
+              className="mr-auto gap-1.5 text-red-700 font-semibold"
+              onClick={async () => (await onDelete(existing)) && onClose()}
+            >
+              <Trash2 size={15} /> Delete
+            </Button>
+          )}
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
