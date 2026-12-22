@@ -566,7 +566,9 @@ export default function Home() {
     const partId = params.get('extraPart');
     const fixtureId = params.get('fixture');
     const gageId = params.get('gage');
-    const materialId = params.get('material');
+    // A material label: its link, or just its number ("1686", "MAT-1686").
+    const bareMaterial = text.trim().match(/^MAT[-\s#]*(\d+)$/i) ?? text.trim().match(/^(\d+)$/);
+    const materialId = params.get('material') ?? bareMaterial?.[1] ?? null;
 
     const fetchOne = async <T,>(url: string): Promise<T | null> => {
       try {
@@ -629,7 +631,7 @@ export default function Home() {
       description:
         partId || fixtureId || gageId
           ? 'No se encontró ese registro (¿lo borraron?).'
-          : 'Ese QR no es de una etiqueta de Extra Part, Fixture, Gage o Material.',
+          : `Ese QR no es de una etiqueta de Extra Part, Fixture, Gage o Material. Leyó: "${text.trim().slice(0, 120)}"`,
       variant: 'destructive',
     });
   };
