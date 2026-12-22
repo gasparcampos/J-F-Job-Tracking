@@ -2200,6 +2200,7 @@ export default function Home() {
                   onCountChange={setMaterialCount}
                   openMaterial={openMaterial}
                   onOpenMaterialHandled={() => setOpenMaterial(null)}
+                  userName={me?.user?.name}
                 />
               ) : tableTab === 'gages' ? (
                 <GagesTable

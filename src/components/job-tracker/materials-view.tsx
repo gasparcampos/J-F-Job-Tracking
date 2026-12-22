@@ -52,13 +52,15 @@ interface Props {
   /** Open this material to edit (from a scanned label QR). */
   openMaterial?: string | null;
   onOpenMaterialHandled?: () => void;
+  /** Who is logged in: goes in EMP when it's empty. */
+  userName?: string;
 }
 
 /**
  * Material stock (was the Access table tblSuppliers). Each material has a
  * number, its ID, given automatically to new ones.
  */
-export function MaterialsView({ searchQuery, refreshKey, onCountChange, openMaterial, onOpenMaterialHandled }: Props) {
+export function MaterialsView({ searchQuery, refreshKey, onCountChange, openMaterial, onOpenMaterialHandled, userName }: Props) {
   const { toast } = useToast();
   const [materials, setMaterials] = useState<Material[] | null>(null);
   // The MATERIAL search box (Access frmSearch).
@@ -272,6 +274,7 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange, openMate
           material={editing}
           materials={materials ?? []}
           onGoTo={setEditing}
+          userName={userName}
           options={options}
           onSave={save}
           onDelete={remove}
@@ -495,6 +498,7 @@ function MaterialForm({
   material,
   materials,
   onGoTo,
+  userName,
   options,
   onSave,
   onDelete,
@@ -505,6 +509,8 @@ function MaterialForm({
   materials: Material[];
   /** Shows another material in this form. */
   onGoTo: (m: Material) => void;
+  /** Who is logged in: saved as EMP when EMP is empty. */
+  userName?: string;
   options: { types: string[]; specs: string[]; places: string[]; employees: string[] };
   onSave: (data: MaterialInput, id?: string) => Promise<Material | null>;
   onDelete: (m: Material) => Promise<boolean>;
@@ -632,6 +638,8 @@ function MaterialForm({
   /** Saves; a new material stays open with its new number. */
   const submit = async (data: MaterialInput = d): Promise<Material | null> => {
     setSaving(true);
+    // EMP isn't on the form: whoever is logged in, unless it already has one.
+    if (!String(data.employee ?? '').trim() && userName) data = { ...data, employee: userName.toUpperCase() };
     const saved = await onSave(data, existing?.id);
     setSaving(false);
     if (saved) {
@@ -771,7 +779,7 @@ function MaterialForm({
 
         <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_15rem] gap-4 p-3">
           {/* Fields, in the Access order */}
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 sm:col-start-1 sm:row-span-2 sm:row-start-1">
             <Row label="CLASE">{text('shape', { list: 'mat-shapes', className: 'max-w-[10rem]' })}</Row>
             <Row label="TYPEE">{text('type', { list: 'mat-types' })}</Row>
             <Row label="SPECT">{text('spec', { list: 'mat-specs' })}</Row>
@@ -789,9 +797,26 @@ function MaterialForm({
             <Row label="HEAT">{text('heat', { className: 'max-w-[13rem] !text-red-600' })}</Row>
             <Row label="REF_JF">{text('jobNumber', { className: 'max-w-[13rem]' })}</Row>
             <Row label="PLACE">{text('place', { list: 'mat-places', className: 'max-w-[13rem]' })}</Row>
-            <Row label="EMP">{text('employee', { list: 'mat-employees', className: 'max-w-[13rem]' })}</Row>
             <Row label="IN">
               <input type="date" className={`${FINPUT} max-w-[13rem] not-italic`} value={d.dateIn ?? ''} onChange={(e) => setD((x) => ({ ...x, dateIn: e.target.value }))} />
+            </Row>
+            <Row label="ACTIVE">
+              <div className="flex items-center gap-3">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 cursor-pointer accent-[#1f3864]"
+                  checked={d.active !== false}
+                  onChange={(e) =>
+                    setD((x) => ({
+                      ...x,
+                      active: e.target.checked,
+                      dateOut: e.target.checked ? '' : x.dateOut || new Date().toLocaleDateString('en-CA'),
+                    }))
+                  }
+                  aria-label="Active"
+                />
+                {d.active === false && <span className="text-[12px] font-bold text-red-600">OUT {fmtDate(d.dateOut) || '(today when saved)'}</span>}
+              </div>
             </Row>
             <Row label="NOTAS">
               <textarea
@@ -803,31 +828,17 @@ function MaterialForm({
             </Row>
           </div>
 
-          {/* Number, ACTIVE and the buttons */}
-          <div className="flex flex-col gap-3 sm:pt-16">
-            <label className="flex items-center gap-2 self-end text-[13px] font-semibold text-black cursor-pointer select-none">
-              <input
-                type="checkbox"
-                className="h-4 w-4 accent-[#1f3864]"
-                checked={d.active !== false}
-                onChange={(e) =>
-                  setD((x) => ({
-                    ...x,
-                    active: e.target.checked,
-                    dateOut: e.target.checked ? '' : x.dateOut || new Date().toLocaleDateString('en-CA'),
-                  }))
-                }
-              />
-              ACTIVE
-            </label>
-            {d.active === false && (
-              <p className="-mt-2 self-end text-[12px] font-bold text-red-600">OUT {fmtDate(d.dateOut) || '(today when saved)'}</p>
-            )}
-            <div className="flex h-24 items-center justify-center rounded-sm border border-[#a6a6a6] bg-white">
-              <span className={`font-black italic text-[#3a3a3a] ${existing ? 'text-6xl' : 'text-3xl'}`}>{big}</span>
+          {/* The number: on top on a phone, top right on a computer */}
+          <div className="order-first flex flex-col gap-1 sm:order-none sm:col-start-2 sm:row-start-1">
+            <div className="flex h-16 items-center justify-center rounded-sm border border-[#a6a6a6] bg-white sm:h-24">
+              <span className={`font-black italic text-[#3a3a3a] ${existing ? 'text-5xl sm:text-6xl' : 'text-3xl'}`}>{big}</span>
             </div>
             {existing?.oldCode && <p className="text-center text-[11px] text-black/70">Old Access CODE: {existing.oldCode}</p>}
-            <div className="mt-auto flex justify-end gap-2">
+          </div>
+
+          {/* Buttons, centered (clear of the assistant button in the corner) */}
+          <div className="flex flex-col gap-3 sm:col-start-2 sm:row-start-2 sm:self-end">
+            <div className="flex justify-center gap-2">
               <button
                 type="button"
                 onClick={() => submit()}
@@ -888,7 +899,7 @@ function MaterialForm({
             {existing && (
               <button
                 type="button"
-                className="self-end inline-flex items-center gap-1 text-[12px] font-semibold text-red-800 hover:underline"
+                className="self-center inline-flex items-center gap-1 text-[12px] font-semibold text-red-800 hover:underline"
                 onClick={async () => (await onDelete(existing)) && onClose()}
               >
                 <Trash2 size={13} /> Delete material
@@ -900,7 +911,6 @@ function MaterialForm({
         <datalist id="mat-types">{options.types.map((o) => <option key={o} value={o} />)}</datalist>
         <datalist id="mat-specs">{options.specs.map((o) => <option key={o} value={o} />)}</datalist>
         <datalist id="mat-places">{options.places.map((o) => <option key={o} value={o} />)}</datalist>
-        <datalist id="mat-employees">{options.employees.map((o) => <option key={o} value={o} />)}</datalist>
         <datalist id="mat-shapes">{MATERIAL_SHAPES.map((o) => <option key={o} value={o} />)}</datalist>
       </div>
     </div>
