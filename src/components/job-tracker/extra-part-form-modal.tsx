@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import type { ExtraPart, Job, Employee, CreateExtraPartInput } from '@/types';
 import { PLACE_OPTIONS } from '@/lib/extra-parts-places';
 import { printHtml, escHtml } from '@/lib/print-html';
+import { printedToday, stampUpdate } from '@/lib/update-stamp';
 import { DictationButton } from './dictation-button';
 import { lookupJob, exactJobByNumber, fmtAccessDate } from '@/lib/job-lookup';
 import { useJobsWithHistory } from '@/lib/use-job-history';
@@ -159,9 +160,41 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
     setActive(n > 0);
   };
 
+  // What gets saved, from the form as it stands.
+  const payload = (notes = partNotes): CreateExtraPartInput => ({
+    jobId,
+    jobNumber: jobNumber.trim() || undefined,
+    company: company.trim() || undefined,
+    dwgNumber: dwgNumber.trim() || undefined,
+    partNumber: partNumber.trim() || undefined,
+    poNumber: poNumber.trim() || undefined,
+    name: name.trim() || undefined,
+    heatNumber: heatNumber.trim() || undefined,
+    partQty: partQty.trim() || undefined,
+    place: place.trim() || undefined,
+    partDate: partDate || undefined,
+    employeeName: employeeName === '__none__' ? undefined : employeeName,
+    partNotes: notes.trim() || undefined,
+    active,
+    // Only send exitDate explicitly when the user has marked the entry
+    // out of stock. Server fills it on first active->inactive flip.
+    exitDate: !active ? (exitDate || today()) : undefined,
+  });
+
   // Print a small storage label: the QR plus the key identifying info, so it
   // can be taped to the stored piece. Only the label is printed, not the UI.
-  const handlePrintLabel = () => {
+  // Printing writes "UPDATE @ <today>" in PART NOTES and saves it (form stays open).
+  const handlePrintLabel = async () => {
+    const notes = stampUpdate(partNotes);
+    setPartNotes(notes);
+    if (existing) {
+      setIsSaving(true);
+      try {
+        if ((await onSave(payload(notes), existing.id)) === false) return;
+      } finally {
+        setIsSaving(false);
+      }
+    }
     const qrSvg = qrRef.current?.querySelector('svg')?.outerHTML ?? '';
     const fmtDate = fmtAccessDate;
     // Same fields, same order as the Access EXTRA1 form (FOR_JF dropped).
@@ -179,7 +212,7 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
       ['PART DATE', fmtDate(partDate)],
       ['EMPLOYEE', employeeName === '__none__' ? '' : employeeName],
       ['HEAT#', heatNumber],
-      ['PART NOTES', partNotes],
+      ['PART NOTES', notes],
     ];
     if (!active) rows.push(['EXIT DATE', fmtDate(exitDate || today())]);
     const rowsHtml = rows
@@ -212,7 +245,7 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
         <div class="qr">${qrSvg}</div>
         <div class="job"><small>JOB#</small>${escHtml(jobNumber.trim())}</div>
         <table>${rowsHtml}</table>
-        <div class="hint">Scan to open this record</div>
+        <div class="hint">Printed: ${printedToday()} · Scan to open this record</div>
       </div>
     </body></html>`);
   };
@@ -223,28 +256,7 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
     e.preventDefault();
     setIsSaving(true);
     try {
-      const result = await onSave(
-        {
-          jobId,
-          jobNumber: jobNumber.trim() || undefined,
-          company: company.trim() || undefined,
-          dwgNumber: dwgNumber.trim() || undefined,
-          partNumber: partNumber.trim() || undefined,
-          poNumber: poNumber.trim() || undefined,
-          name: name.trim() || undefined,
-          heatNumber: heatNumber.trim() || undefined,
-          partQty: partQty.trim() || undefined,
-          place: place.trim() || undefined,
-          partDate: partDate || undefined,
-          employeeName: employeeName === '__none__' ? undefined : employeeName,
-          partNotes: partNotes.trim() || undefined,
-          active,
-          // Only send exitDate explicitly when the user has marked the entry
-          // out of stock. Server fills it on first active->inactive flip.
-          exitDate: !active ? (exitDate || today()) : undefined,
-        },
-        existing?.id
-      );
+      const result = await onSave(payload(), existing?.id);
       if (result === false) return;
       onClose();
     } finally {
@@ -276,8 +288,9 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
                 variant="outline"
                 size="sm"
                 onClick={handlePrintLabel}
+                disabled={isSaving}
                 className="gap-1.5 rounded-lg"
-                title="Print label"
+                title="Writes UPDATE @ today in PART NOTES, saves, then prints the label"
               >
                 <Printer size={16} />
                 <span className="hidden sm:inline">Print Label</span>

@@ -7,6 +7,7 @@ import QRCode from 'react-qr-code';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { materialFromPo } from '@/lib/material-from-po';
+import { stampUpdate } from '@/lib/update-stamp';
 import type { PoLine, PurchaseOrder } from '@/types/po';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -291,18 +292,6 @@ const FORM = {
 const FLABEL = 'text-[13px] font-semibold italic text-black whitespace-nowrap';
 const FINPUT =
   'h-7 w-full rounded-sm border border-[#a6a6a6] bg-white px-2 text-[13px] font-bold italic text-black outline-none focus:ring-2 focus:ring-[#00b0f0]/60';
-
-/**
- * NOTAS with today's "UPDATE @ MM/DD/YY": replaces an UPDATE stamp already
- * there, otherwise goes after what's written.
- */
-function stampUpdate(notes = ''): string {
-  const t = new Date();
-  const stamp = `UPDATE @ ${String(t.getMonth() + 1).padStart(2, '0')}/${String(t.getDate()).padStart(2, '0')}/${String(t.getFullYear()).slice(2)}`;
-  const re = /UPDATE\s*@\s*\d{1,2}\/\d{1,2}\/\d{2,4}/i;
-  if (re.test(notes)) return notes.replace(re, stamp);
-  return notes.trim() ? `${notes.trim()} ${stamp}` : stamp;
-}
 
 /** One label / field row of the Access form. */
 function Row({ label, labelClass = '', children }: { label: string; labelClass?: string; children: ReactNode }) {
