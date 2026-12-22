@@ -306,14 +306,19 @@ function Row({ label, labelClass = '', children }: { label: string; labelClass?:
   );
 }
 
-/** Link a material's QR opens: the app, with that material open to edit. */
-export const materialQrUrl = (id: string) => `${window.location.origin}/?material=${encodeURIComponent(id)}`;
+/**
+ * What a material label's QR holds: just "MAT-<number>" (the in-app Scan QR
+ * opens it to edit). Short text makes a 21x21 QR instead of the 37x37 a full
+ * link needs, so each square is almost twice as big and still reads when the
+ * label is wrapped around round bar. Level Q rebuilds ~25% that's unreadable.
+ */
+const materialQrCode = (m: Pick<Material, 'number'>) => `MAT-${m.number}`;
 
 /** The QR code as SVG markup, for the printed label. */
-function qrSvg(value: string): string {
+function qrSvg(value: string, level: 'L' | 'M' | 'Q' | 'H' = 'M'): string {
   const div = document.createElement('div');
   const root = createRoot(div);
-  flushSync(() => root.render(<QRCode value={value} size={160} level="M" />));
+  flushSync(() => root.render(<QRCode value={value} size={160} level={level} />));
   const svg = div.innerHTML;
   root.unmount();
   return svg;
@@ -374,8 +379,8 @@ function printLabel(m: Material) {
       .label { width: 4.7in; margin: 2.2in 0.9in 0 auto; border: 2px solid #000; border-radius: 11px; padding: 10px 12px;
                display: grid; grid-template-columns: 1.3in 1fr; gap: 12px; align-items: center; }
       .left { text-align: center; }
-      .qr { border: 2px solid #000; border-radius: 8px; padding: 5px; display: inline-block; line-height: 0; }
-      .qr svg { width: 1.15in; height: 1.15in; }
+      .qr { border: 2px solid #000; border-radius: 8px; padding: 0.12in; display: inline-block; line-height: 0; }
+      .qr svg { width: 1in; height: 1in; }
       .num { margin-top: 6px; font: 900 20px/1 Arial, Helvetica, sans-serif; letter-spacing: 0; white-space: nowrap; }
       .num small { display: block; font-size: 8px; letter-spacing: 2px; margin-bottom: 2px; font-weight: 700; }
       .text { min-width: 0; }
@@ -392,7 +397,7 @@ function printLabel(m: Material) {
     </style></head><body>
     <div class="label">
       <div class="left">
-        <div class="qr">${qrSvg(materialQrUrl(m.id))}</div>
+        <div class="qr">${qrSvg(materialQrCode(m), 'Q')}</div>
         <div class="num"><small>MATERIAL</small>MAT-${m.number}</div>
       </div>
       <div class="text">
@@ -446,8 +451,8 @@ function printAveryLabel(m: Material, spot: number) {
       .label { position: absolute; left: ${left}in; top: ${top}in; width: ${AVERY.w}in; height: ${AVERY.h}in; padding: 0.13in 0.14in;
                display: grid; grid-template-columns: 1.3in 1fr; gap: 0.1in; align-items: center; overflow: hidden; }
       .left { text-align: center; }
-      .qr { line-height: 0; }
-      .qr svg { width: 1.3in; height: 1.3in; }
+      .qr { line-height: 0; padding: 0.1in; }
+      .qr svg { width: 1.1in; height: 1.1in; }
       .num { margin-top: 4px; font: 900 17px/1 Arial, Helvetica, sans-serif; white-space: nowrap; }
       .num small { display: block; font-size: 7px; letter-spacing: 2px; margin-bottom: 1px; font-weight: 700; }
       .text { min-width: 0; }
@@ -464,7 +469,7 @@ function printAveryLabel(m: Material, spot: number) {
     </style></head><body>
     <div class="label">
       <div class="left">
-        <div class="qr">${qrSvg(materialQrUrl(m.id))}</div>
+        <div class="qr">${qrSvg(materialQrCode(m), 'Q')}</div>
         <div class="num"><small>MATERIAL</small>MAT-${m.number}</div>
       </div>
       <div class="text">

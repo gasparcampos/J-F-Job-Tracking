@@ -41,27 +41,44 @@ export function QrScannerModal({ open, onClose, onResult }: QrScannerModalProps)
       stream?.getTracks().forEach((t) => t.stop());
     };
 
+    // Alternates two looks at the camera: the whole frame shrunk to 640px
+    // (fast, finds a QR anywhere), then the middle of the frame at full camera
+    // resolution, so a small QR, or one curved around a round part, still has
+    // enough detail to read.
+    let frame = 0;
+    const read = (video: HTMLVideoElement, full: boolean): string | null => {
+      const canvas = (canvasRef.current ??= document.createElement('canvas'));
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      let sx = 0, sy = 0, sw = vw, sh = vh, scale = Math.min(1, 640 / vw);
+      if (!full) {
+        // The square the orange frame shows, at full resolution (capped at 1000px).
+        const side = Math.round(Math.min(vw, vh) * 0.7);
+        sx = Math.round((vw - side) / 2);
+        sy = Math.round((vh - side) / 2);
+        sw = sh = side;
+        scale = Math.min(1, 1000 / side);
+      }
+      canvas.width = Math.round(sw * scale);
+      canvas.height = Math.round(sh * scale);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data || null;
+    };
+
     const tick = () => {
       if (done) return;
       const video = videoRef.current;
       if (video && video.readyState >= video.HAVE_ENOUGH_DATA && video.videoWidth) {
-        const canvas = (canvasRef.current ??= document.createElement('canvas'));
-        // Scan a downscaled frame: plenty for a label QR and much faster.
-        const scale = Math.min(1, 640 / video.videoWidth);
-        canvas.width = Math.round(video.videoWidth * scale);
-        canvas.height = Math.round(video.videoHeight * scale);
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (ctx) {
-          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-          if (code?.data) {
-            stop();
-            navigator.vibrate?.(80);
-            onResultRef.current(code.data);
-            onCloseRef.current();
-            return;
-          }
+        const text = read(video, frame++ % 2 === 1);
+        if (text) {
+          stop();
+          navigator.vibrate?.(80);
+          onResultRef.current(text);
+          onCloseRef.current();
+          return;
         }
       }
       raf = requestAnimationFrame(tick);
@@ -73,7 +90,8 @@ export function QrScannerModal({ open, onClose, onResult }: QrScannerModalProps)
           throw new Error('unsupported');
         }
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' } },
+          // Ask for HD so the middle-of-frame read has detail to work with.
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false,
         });
         if (done) {
@@ -131,7 +149,7 @@ export function QrScannerModal({ open, onClose, onResult }: QrScannerModalProps)
       </div>
 
       <p className="px-6 py-4 text-center text-sm text-white/80">
-        Apunta la cámara al QR de la etiqueta (Extra Part, Fixture, Gage o Material).
+        Apunta la cámara al QR de la etiqueta (Extra Part, Fixture, Gage o Material). Si está en una pieza redonda, acércate hasta que llene el recuadro.
       </p>
     </div>
   );
