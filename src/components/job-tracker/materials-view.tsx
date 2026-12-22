@@ -348,14 +348,14 @@ const LABEL_TEXT_PX = 280;
  * Biggest font size (px, up to `max`) that keeps `text` on one line within
  * the label's text column, so long specs shrink instead of wrapping.
  */
-function fitPx(text: string, max: number, weight = 900, min = 11): number {
+function fitPx(text: string, max: number, weight = 900, min = 11, width = LABEL_TEXT_PX): number {
   if (!text) return max;
   const ctx = document.createElement('canvas').getContext('2d');
   if (!ctx) return max;
   // Weight matters: on Windows 900 is Arial Black, much wider than bold.
   ctx.font = `${weight} ${max}px Arial, Helvetica, sans-serif`;
   const w = ctx.measureText(text).width * 1.04; // a little room for print rounding
-  return Math.max(min, Math.min(max, Math.floor((max * LABEL_TEXT_PX) / w)));
+  return Math.max(min, Math.min(max, Math.floor((max * width) / w)));
 }
 
 function printLabel(m: Material) {
@@ -417,6 +417,85 @@ function printLabel(m: Material) {
       </div>
     </div>
   </body></html>`);
+}
+
+/**
+ * Avery 8163 / 18163 / 5163 sheet: letter, 2 columns x 5 rows of 4" x 2"
+ * labels, 1/2" top margin, 5/32" side margins, 3/16" between columns.
+ * Spots are numbered across, then down: 1 2 / 3 4 / ... / 9 10.
+ */
+const AVERY = { top: 0.5, left: 0.15625, w: 4, h: 2, colGap: 0.1875 };
+const AVERY_SPOTS = 10;
+/** Width (px) of the Avery label's text column. */
+const AVERY_TEXT_PX = 218;
+
+function printAveryLabel(m: Material, spot: number) {
+  const i = Math.min(AVERY_SPOTS, Math.max(1, spot)) - 1;
+  const left = AVERY.left + (i % 2) * (AVERY.w + AVERY.colGap);
+  const top = AVERY.top + Math.floor(i / 2) * AVERY.h;
+  const t = new Date();
+  const printed = `${String(t.getMonth() + 1).padStart(2, '0')}/${String(t.getDate()).padStart(2, '0')}/${t.getFullYear()}`;
+  const small = [m.shape, m.heat && `HT# ${m.heat}`, m.poNumber && `PO ${m.poNumber}`, m.jobNumber && `JOB# ${m.jobNumber}`]
+    .filter(Boolean)
+    .map((v) => escHtml(v))
+    .join(' · ');
+  const grade = m.type || m.spec || '';
+  const spec = m.spec && m.spec !== m.type ? m.spec : '';
+  const size = sizeLine(m);
+  const specPx = fitPx(spec, 12, 700, 0, AVERY_TEXT_PX);
+  const specStyle = specPx >= 8 ? `font-size:${specPx}px` : 'font-size:8px;white-space:normal';
+  const qtyLoc = [m.qty && `QT ${m.qty} pcs`, m.place && `LO ${m.place}`].filter(Boolean).join('    ');
+  const fit = (text: string, max: number) => fitPx(text, max, 900, 9, AVERY_TEXT_PX);
+  printHtml(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>MAT-${m.number}</title>
+    <style>
+      @page { size: letter; margin: 0; }
+      * { box-sizing: border-box; }
+      .print-page { position: relative; width: 8.5in; height: 10.9in; overflow: hidden; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
+      .label { position: absolute; left: ${left}in; top: ${top}in; width: ${AVERY.w}in; height: ${AVERY.h}in; padding: 0.13in 0.14in;
+               display: grid; grid-template-columns: 1.3in 1fr; gap: 0.1in; align-items: center; overflow: hidden; }
+      .left { text-align: center; }
+      .qr { line-height: 0; }
+      .qr svg { width: 1.3in; height: 1.3in; }
+      .num { margin-top: 4px; font: 900 17px/1 Arial, Helvetica, sans-serif; white-space: nowrap; }
+      .num small { display: block; font-size: 7px; letter-spacing: 2px; margin-bottom: 1px; font-weight: 700; }
+      .text { min-width: 0; }
+      .grade, .spec, .size, .row { white-space: nowrap; overflow: hidden; }
+      .grade { font-weight: 900; line-height: 1.1; }
+      .spec { font-weight: 700; margin-top: 3px; line-height: 1.15; }
+      .size { font-weight: 900; margin-top: 5px; line-height: 1.1; }
+      .row { display: flex; gap: 12px; margin-top: 5px; align-items: baseline; }
+      .qty, .loc { font-weight: 900; }
+      .qty b, .loc b { font-size: 8px; font-weight: 700; letter-spacing: 1px; margin-right: 3px; }
+      .small { font-size: 8px; margin-top: 4px; line-height: 1.2; }
+      .foot { font-size: 7px; font-style: italic; margin-top: 3px; color: #333; }
+      .out { font-size: 10px; font-weight: 900; color: #c00; margin-top: 2px; }
+    </style></head><body>
+    <div class="label">
+      <div class="left">
+        <div class="qr">${qrSvg(materialQrUrl(m.id))}</div>
+        <div class="num"><small>MATERIAL</small>MAT-${m.number}</div>
+      </div>
+      <div class="text">
+        <div class="grade" style="font-size:${fit(grade, 22)}px">${escHtml(grade)}</div>
+        ${spec ? `<div class="spec" style="${specStyle}">${escHtml(spec)}</div>` : ''}
+        ${size ? `<div class="size" style="font-size:${fit(size, 18)}px">${escHtml(size)}</div>` : ''}
+        <div class="row" style="font-size:${fit(qtyLoc, 17)}px">
+          ${m.qty ? `<div class="qty"><b>QTY</b>${escHtml(m.qty)} pcs</div>` : ''}
+          ${m.place ? `<div class="loc"><b>LOC</b>${escHtml(m.place)}</div>` : ''}
+        </div>
+        ${small ? `<div class="small">${small}</div>` : ''}
+        ${m.active ? '' : `<div class="out">OUT${m.dateOut ? ` ${escHtml(fmtDate(m.dateOut))}` : ''}</div>`}
+        <div class="foot">Printed: ${printed} · scan to open / edit</div>
+      </div>
+    </div>
+  </body></html>`);
+}
+
+/** The Avery spot the next label goes to (the one after the last used). */
+const AVERY_SPOT_KEY = 'jf-avery-next-spot';
+function nextAverySpot(): number {
+  const n = Number(typeof window !== 'undefined' ? window.localStorage.getItem(AVERY_SPOT_KEY) : 1);
+  return n >= 1 && n <= AVERY_SPOTS ? n : 1;
 }
 
 /**
@@ -561,9 +640,18 @@ function MaterialForm({
 
   // Printing stamps NOTAS with "UPDATE @ <today>" (as in Access) and saves,
   // so a new material also gets its number before the label prints.
-  const print = async () => {
+  // Print asks which label: the folder one, or a spot on an Avery 8163 sheet.
+  const [printMenu, setPrintMenu] = useState(false);
+  const [spot, setSpot] = useState(nextAverySpot);
+  const print = async (kind: 'folder' | 'avery', at = spot) => {
+    setPrintMenu(false);
     const m = await submit({ ...d, notes: stampUpdate(d.notes) });
-    if (m) printLabel(m);
+    if (!m) return;
+    if (kind === 'folder') return printLabel(m);
+    printAveryLabel(m, at);
+    const next = at >= AVERY_SPOTS ? 1 : at + 1;
+    window.localStorage.setItem(AVERY_SPOT_KEY, String(next));
+    setSpot(next);
   };
 
   const big = existing ? String(existing.number) : 'NEW';
@@ -745,10 +833,11 @@ function MaterialForm({
               </button>
               <button
                 type="button"
-                onClick={print}
+                onClick={() => setPrintMenu((o) => !o)}
                 disabled={saving}
                 className="h-16 w-16 rounded-sm bg-[#e8202a] text-[13px] font-bold italic text-black shadow hover:brightness-95 disabled:opacity-60"
                 title="Writes UPDATE @ today in NOTAS, saves, then prints the label"
+                aria-expanded={printMenu}
               >
                 Print
               </button>
@@ -760,6 +849,34 @@ function MaterialForm({
                 Close Form
               </button>
             </div>
+            {printMenu && (
+              <div className="rounded-sm border border-[#7f7f7f] bg-white p-2 text-black shadow-lg">
+                <button
+                  type="button"
+                  onClick={() => print('folder')}
+                  className="w-full rounded-sm border border-[#a6a6a6] bg-[#fff2cc] px-2 py-1.5 text-[12px] font-bold hover:brightness-95"
+                >
+                  Folder label (big)
+                </button>
+                <p className="mt-2 text-[12px] font-bold">Avery 8163 · 2&quot; x 4&quot; · tap the spot:</p>
+                <div className="mt-1 grid grid-cols-2 gap-1 rounded-sm border border-[#bfbfbf] bg-[#f2f2f2] p-1">
+                  {Array.from({ length: AVERY_SPOTS }, (_, k) => k + 1).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => print('avery', n)}
+                      className={`h-7 rounded-sm border text-[12px] font-black ${n === spot ? 'border-[#1f3864] bg-[#1f3864] text-white' : 'border-[#a6a6a6] bg-white hover:bg-[#ddebf7]'}`}
+                      title={n === spot ? 'Next free spot' : undefined}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11px] leading-snug text-black/70">
+                  In the print window set <b>Scale 100%</b> / <b>Actual size</b> (not &quot;Fit to page&quot;) and <b>Margins: None</b> so it lands on the label.
+                </p>
+              </div>
+            )}
             {existing && (
               <button
                 type="button"
