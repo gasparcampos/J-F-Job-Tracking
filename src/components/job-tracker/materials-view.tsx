@@ -605,7 +605,16 @@ function MaterialForm({
                     }
                   }}
                   title="Type a material number or a job number (REF_JF) and press Enter to open it here"
+                  enterKeyHint="search"
                 />
+                <button
+                  type="button"
+                  onClick={findNumber}
+                  className="h-7 shrink-0 rounded-sm px-3 text-[12px] font-bold italic text-white shadow hover:brightness-110"
+                  style={{ background: '#1f3864' }}
+                >
+                  ENTER
+                </button>
               </div>
               {goMsg && <p className="mt-1 text-[12px] font-semibold text-red-700">{goMsg}</p>}
               {goPick && (
