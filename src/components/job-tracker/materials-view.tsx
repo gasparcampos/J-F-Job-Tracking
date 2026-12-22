@@ -120,13 +120,23 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange, openMate
   }, [materials]);
 
   const save = async (data: MaterialInput, id?: string): Promise<Material | null> => {
-    const res = await fetch(id ? `/api/materials/${id}` : '/api/materials', {
+    const res: Response | null = await fetch(id ? `/api/materials/${id}` : '/api/materials', {
       method: id ? 'PUT' : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
-    });
+    }).catch(() => null);
+    if (!res) {
+      toast({ title: 'Could not save the material', description: 'No connection to the server. Check the signal and save again.', variant: 'destructive' });
+      return null;
+    }
     if (!res.ok) {
-      toast({ title: 'Could not save the material', variant: 'destructive' });
+      const why =
+        res.status === 401
+          ? 'You are not logged in on this device. Log in and save again.'
+          : res.status === 403
+            ? 'This login is not allowed to change materials.'
+            : `The server answered ${res.status}. Try again.`;
+      toast({ title: 'Could not save the material', description: why, variant: 'destructive' });
       return null;
     }
     const saved: Material = await res.json();
@@ -497,6 +507,11 @@ function MaterialForm({
     if (dirty && !window.confirm(`Material #${existing?.number ?? 'NEW'} has changes that aren't saved. Open #${m.number} anyway?`)) return;
     onGoTo(m);
   };
+  const close = () => {
+    if (dirty && !window.confirm(`Material #${existing?.number ?? 'NEW'} has changes that aren't saved. Close without saving?`)) return;
+    onClose();
+  };
+
   const findNumber = () => {
     const q = goTo.trim().toUpperCase();
     setGoPick(null);
@@ -558,7 +573,7 @@ function MaterialForm({
         {/* Title bar */}
         <div className="flex items-center justify-between bg-white px-3 py-1.5 border-b border-[#bfbfbf]">
           <span className="text-[13px] text-black">{existing ? `MATERIAL #${existing.number}` : 'ADD_NEW MAT'}</span>
-          <button onClick={onClose} className="p-1 text-black/70 hover:text-black" aria-label="Close">
+          <button onClick={close} className="p-1 text-black/70 hover:text-black" aria-label="Close">
             <X size={18} />
           </button>
         </div>
@@ -575,16 +590,6 @@ function MaterialForm({
         <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_15rem] gap-4 p-3">
           {/* Fields, in the Access order */}
           <div className="space-y-1.5">
-            <button
-              type="button"
-              onClick={() => submit()}
-              disabled={saving}
-              className="mb-1 inline-flex h-7 items-center gap-1.5 rounded px-6 text-[13px] font-bold italic text-black shadow hover:brightness-95 disabled:opacity-60"
-              style={{ background: FORM.green }}
-            >
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              {existing ? 'Save Record' : 'Add Record'}
-            </button>
             <div className="mb-1 rounded-sm border border-[#7f7f7f] bg-[#fff2cc] p-1.5">
               <div className="flex items-center gap-2">
                 <span className={`${FLABEL} !text-[#1f3864]`}>FIND #</span>
@@ -719,6 +724,17 @@ function MaterialForm({
             <div className="mt-auto flex justify-end gap-2">
               <button
                 type="button"
+                onClick={() => submit()}
+                disabled={saving}
+                className={`flex h-16 w-16 flex-col items-center justify-center gap-0.5 rounded-sm text-[13px] font-bold italic leading-tight text-black shadow hover:brightness-95 disabled:opacity-60 ${dirty ? 'ring-2 ring-red-600 ring-offset-1' : ''}`}
+                style={{ background: FORM.green }}
+                title={dirty ? 'There are changes that are not saved yet' : undefined}
+              >
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                {existing ? 'Save Record' : 'Add Record'}
+              </button>
+              <button
+                type="button"
                 onClick={print}
                 disabled={saving}
                 className="h-16 w-16 rounded-sm bg-[#e8202a] text-[13px] font-bold italic text-black shadow hover:brightness-95 disabled:opacity-60"
@@ -728,7 +744,7 @@ function MaterialForm({
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={close}
                 className="h-16 w-16 rounded-sm bg-[#ffff00] text-[13px] font-bold italic leading-tight text-red-600 shadow hover:brightness-95"
               >
                 Close Form
