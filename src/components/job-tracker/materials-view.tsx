@@ -615,6 +615,20 @@ function MaterialForm({
     />
   );
 
+  // QTY 0 (00, 000...) means it all left: ACTIVE goes off and the exit date
+  // is today. A number above 0 puts it back in stock. Blank (mid-edit) leaves it.
+  const setQty = (qty: string) => {
+    setTouched((t) => (t.has('qty') ? t : new Set(t).add('qty')));
+    const n = Number(qty.trim().replace(/["”\s]|PCS?$/gi, ''));
+    setD((x) => {
+      const next = { ...x, qty };
+      if (!qty.trim() || !Number.isFinite(n)) return next;
+      if (n <= 0 && x.active !== false) return { ...next, active: false, dateOut: new Date().toLocaleDateString('en-CA') };
+      if (n > 0 && x.active === false) return { ...next, active: true, dateOut: '' };
+      return next;
+    });
+  };
+
   /** Saves; a new material stays open with its new number. */
   const submit = async (data: MaterialInput = d): Promise<Material | null> => {
     setSaving(true);
@@ -665,10 +679,9 @@ function MaterialForm({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_15rem] gap-4 p-3">
-          {/* Fields, in the Access order */}
-          <div className="space-y-1.5">
-            <div className="mb-1 rounded-sm border border-[#7f7f7f] bg-[#fff2cc] p-1.5">
+        {/* Find another material, or fill this one from a PO */}
+        <div className="mx-3 mt-3 rounded-sm border border-[#7f7f7f] bg-[#fff2cc] p-1.5">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
               <div className="flex items-center gap-2">
                 <span className={`${FLABEL} !text-[#1f3864]`}>FIND #</span>
                 <input
@@ -694,37 +707,8 @@ function MaterialForm({
                   ENTER
                 </button>
               </div>
-              {goMsg && <p className="mt-1 text-[12px] font-semibold text-red-700">{goMsg}</p>}
-              {goPick && (
-                <div className="mt-1.5 space-y-1">
-                  <p className="text-[12px] font-semibold text-black">{goPick.length} found, pick one:</p>
-                  {goPick.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => openOther(m)}
-                      className={`block w-full rounded-sm border border-[#a6a6a6] px-2 py-1 text-left text-[12px] font-semibold hover:bg-[#ddebf7] ${m.active ? 'bg-white text-black' : 'bg-[#e7e6e6] text-black/60'}`}
-                    >
-                      <span className="font-black">#{m.number}</span> · {[m.shape, m.type, sizeLine(m)].filter(Boolean).join(' · ')}
-                      {m.jobNumber ? ` · JOB# ${m.jobNumber}` : ''}
-                      {m.place ? ` · ${m.place}` : ''}
-                      {m.active ? ` · QTY ${m.qty ?? ''}` : ' · (out)'}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <Row label="CLASE">{text('shape', { list: 'mat-shapes', className: 'max-w-[10rem]' })}</Row>
-            <Row label="TYPEE">{text('type', { list: 'mat-types' })}</Row>
-            <Row label="SPECT">{text('spec', { list: 'mat-specs' })}</Row>
-            <Row label="QTY">{text('qty', { className: 'max-w-[8rem]' })}</Row>
-            <Row label="OD">{text('od', { className: 'max-w-[8rem]' })}</Row>
-            <Row label="ID">{text('innerD', { className: 'max-w-[8rem]' })}</Row>
-            <Row label="LONG">{text('length', { className: 'max-w-[8rem]' })}</Row>
-            <Row label="HEAT">{text('heat', { className: 'max-w-[13rem] !text-red-600' })}</Row>
-            <Row label="REF_JF">{text('jobNumber', { className: 'max-w-[13rem]' })}</Row>
-            <Row label="PO">
-              <div className="flex max-w-[20rem] items-center gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className={`${FLABEL} !text-[#1f3864]`}>PO</span>
                 <input
                   className={`${FINPUT} max-w-[13rem]`}
                   value={String(d.poNumber ?? '')}
@@ -747,6 +731,26 @@ function MaterialForm({
                   {poBusy ? <Loader2 size={12} className="animate-spin" /> : 'FROM PO'}
                 </button>
               </div>
+          </div>
+              {goMsg && <p className="mt-1 text-[12px] font-semibold text-red-700">{goMsg}</p>}
+              {goPick && (
+                <div className="mt-1.5 space-y-1">
+                  <p className="text-[12px] font-semibold text-black">{goPick.length} found, pick one:</p>
+                  {goPick.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => openOther(m)}
+                      className={`block w-full rounded-sm border border-[#a6a6a6] px-2 py-1 text-left text-[12px] font-semibold hover:bg-[#ddebf7] ${m.active ? 'bg-white text-black' : 'bg-[#e7e6e6] text-black/60'}`}
+                    >
+                      <span className="font-black">#{m.number}</span> · {[m.shape, m.type, sizeLine(m)].filter(Boolean).join(' · ')}
+                      {m.jobNumber ? ` · JOB# ${m.jobNumber}` : ''}
+                      {m.place ? ` · ${m.place}` : ''}
+                      {m.active ? ` · QTY ${m.qty ?? ''}` : ' · (out)'}
+                    </button>
+                  ))}
+                </div>
+              )}
               {poPick && (
                 <div className="mt-1 rounded-sm border border-[#a6a6a6] bg-white p-1.5 text-[11px] text-black">
                   <p className="mb-1 font-semibold">PO {poPick.poNumber} has {poPick.lines.length} lines. Which one is this material?</p>
@@ -763,25 +767,31 @@ function MaterialForm({
                 </div>
               )}
               {poMsg && <p className="mt-0.5 text-[11px] font-semibold text-[#1f3864]">{poMsg}</p>}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_15rem] gap-4 p-3">
+          {/* Fields, in the Access order */}
+          <div className="space-y-1.5">
+            <Row label="CLASE">{text('shape', { list: 'mat-shapes', className: 'max-w-[10rem]' })}</Row>
+            <Row label="TYPEE">{text('type', { list: 'mat-types' })}</Row>
+            <Row label="SPECT">{text('spec', { list: 'mat-specs' })}</Row>
+            <Row label="QTY">
+              <input
+                className={`${FINPUT} max-w-[8rem]`}
+                value={String(d.qty ?? '')}
+                onChange={(e) => setQty(e.target.value.toUpperCase())}
+                title="0 = all used: turns ACTIVE off with today's date"
+              />
             </Row>
+            <Row label="OD">{text('od', { className: 'max-w-[8rem]' })}</Row>
+            <Row label="ID">{text('innerD', { className: 'max-w-[8rem]' })}</Row>
+            <Row label="LONG">{text('length', { className: 'max-w-[8rem]' })}</Row>
+            <Row label="HEAT">{text('heat', { className: 'max-w-[13rem] !text-red-600' })}</Row>
+            <Row label="REF_JF">{text('jobNumber', { className: 'max-w-[13rem]' })}</Row>
             <Row label="PLACE">{text('place', { list: 'mat-places', className: 'max-w-[13rem]' })}</Row>
-            <Row label="NUMBER">
-              <div className="flex h-10 max-w-[13rem] items-center justify-center rounded-sm border border-[#a6a6a6] bg-white text-2xl font-black italic text-black">
-                {existing ? existing.number : <span className="text-sm font-semibold not-italic text-black/50">(next number)</span>}
-              </div>
-            </Row>
             <Row label="EMP">{text('employee', { list: 'mat-employees', className: 'max-w-[13rem]' })}</Row>
             <Row label="IN">
               <input type="date" className={`${FINPUT} max-w-[13rem] not-italic`} value={d.dateIn ?? ''} onChange={(e) => setD((x) => ({ ...x, dateIn: e.target.value }))} />
-            </Row>
-            <Row label="EXIT" labelClass="!text-red-600 !text-lg !font-bold !not-italic">
-              <input
-                type="date"
-                className={`${FINPUT} max-w-[13rem] not-italic`}
-                value={d.dateOut ?? ''}
-                onChange={(e) => setD((x) => ({ ...x, dateOut: e.target.value }))}
-                title="Filled in by itself when ACTIVE is turned off"
-              />
             </Row>
             <Row label="NOTAS">
               <textarea
@@ -794,16 +804,25 @@ function MaterialForm({
           </div>
 
           {/* Number, ACTIVE and the buttons */}
-          <div className="flex flex-col gap-3 sm:pt-28">
+          <div className="flex flex-col gap-3 sm:pt-16">
             <label className="flex items-center gap-2 self-end text-[13px] font-semibold text-black cursor-pointer select-none">
               <input
                 type="checkbox"
                 className="h-4 w-4 accent-[#1f3864]"
                 checked={d.active !== false}
-                onChange={(e) => setD((x) => ({ ...x, active: e.target.checked, ...(e.target.checked ? { dateOut: '' } : {}) }))}
+                onChange={(e) =>
+                  setD((x) => ({
+                    ...x,
+                    active: e.target.checked,
+                    dateOut: e.target.checked ? '' : x.dateOut || new Date().toLocaleDateString('en-CA'),
+                  }))
+                }
               />
               ACTIVE
             </label>
+            {d.active === false && (
+              <p className="-mt-2 self-end text-[12px] font-bold text-red-600">OUT {fmtDate(d.dateOut) || '(today when saved)'}</p>
+            )}
             <div className="flex h-24 items-center justify-center rounded-sm border border-[#a6a6a6] bg-white">
               <span className={`font-black italic text-[#3a3a3a] ${existing ? 'text-6xl' : 'text-3xl'}`}>{big}</span>
             </div>
