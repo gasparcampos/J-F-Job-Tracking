@@ -257,7 +257,10 @@ export function MaterialsView({ searchQuery, refreshKey, onCountChange, openMate
 
       {editing && (
         <MaterialForm
+          key={'id' in editing ? editing.id : 'new'}
           material={editing}
+          materials={materials ?? []}
+          onGoTo={setEditing}
           options={options}
           onSave={save}
           onDelete={remove}
@@ -411,12 +414,18 @@ function printLabel(m: Material) {
  */
 function MaterialForm({
   material,
+  materials,
+  onGoTo,
   options,
   onSave,
   onDelete,
   onClose,
 }: {
   material: Material | Record<string, never>;
+  /** Every material, for the FIND # box. */
+  materials: Material[];
+  /** Shows another material in this form. */
+  onGoTo: (m: Material) => void;
   options: { types: string[]; specs: string[]; places: string[]; employees: string[] };
   onSave: (data: MaterialInput, id?: string) => Promise<Material | null>;
   onDelete: (m: Material) => Promise<boolean>;
@@ -476,6 +485,34 @@ function MaterialForm({
       setPoBusy(false);
     }
   };
+  // FIND #: a material number or a job number (REF_JF), Enter opens it here.
+  const [goTo, setGoTo] = useState('');
+  const [goPick, setGoPick] = useState<Material[] | null>(null);
+  const [goMsg, setGoMsg] = useState('');
+  const dirty = existing
+    ? (Object.keys(d) as Array<keyof MaterialInput>).some((k) => String(d[k] ?? '') !== String(existing[k as keyof Material] ?? ''))
+    : touched.size > 0;
+  const openOther = (m: Material) => {
+    if (m.id === existing?.id) return setGoPick(null);
+    if (dirty && !window.confirm(`Material #${existing?.number ?? 'NEW'} has changes that aren't saved. Open #${m.number} anyway?`)) return;
+    onGoTo(m);
+  };
+  const findNumber = () => {
+    const q = goTo.trim().toUpperCase();
+    setGoPick(null);
+    setGoMsg('');
+    if (!q) return;
+    const byNumber = materials.filter((m) => String(m.number) === q.replace(/^#/, ''));
+    // REF_JF can hold several jobs ("12345, 12346").
+    const byJob = materials.filter(
+      (m) => !byNumber.includes(m) && String(m.jobNumber ?? '').toUpperCase().split(/[\s,/&]+/).includes(q)
+    );
+    const hits = [...byNumber, ...byJob];
+    if (hits.length === 0) setGoMsg(`Nothing with number or JOB# ${q}.`);
+    else if (hits.length === 1) openOther(hits[0]);
+    else setGoPick(hits);
+  };
+
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
@@ -548,6 +585,43 @@ function MaterialForm({
               {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
               {existing ? 'Save Record' : 'Add Record'}
             </button>
+            <div className="mb-1 rounded-sm border border-[#7f7f7f] bg-[#fff2cc] p-1.5">
+              <div className="flex items-center gap-2">
+                <span className={`${FLABEL} !text-[#1f3864]`}>FIND #</span>
+                <input
+                  className={`${FINPUT} max-w-[13rem] not-italic`}
+                  placeholder="Material # or JOB#, then Enter"
+                  value={goTo}
+                  onChange={(e) => setGoTo(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      findNumber();
+                    }
+                  }}
+                  title="Type a material number or a job number (REF_JF) and press Enter to open it here"
+                />
+              </div>
+              {goMsg && <p className="mt-1 text-[12px] font-semibold text-red-700">{goMsg}</p>}
+              {goPick && (
+                <div className="mt-1.5 space-y-1">
+                  <p className="text-[12px] font-semibold text-black">{goPick.length} found, pick one:</p>
+                  {goPick.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => openOther(m)}
+                      className={`block w-full rounded-sm border border-[#a6a6a6] px-2 py-1 text-left text-[12px] font-semibold hover:bg-[#ddebf7] ${m.active ? 'bg-white text-black' : 'bg-[#e7e6e6] text-black/60'}`}
+                    >
+                      <span className="font-black">#{m.number}</span> · {[m.shape, m.type, sizeLine(m)].filter(Boolean).join(' · ')}
+                      {m.jobNumber ? ` · JOB# ${m.jobNumber}` : ''}
+                      {m.place ? ` · ${m.place}` : ''}
+                      {m.active ? ` · QTY ${m.qty ?? ''}` : ' · (out)'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <Row label="CLASE">{text('shape', { list: 'mat-shapes', className: 'max-w-[10rem]' })}</Row>
             <Row label="TYPEE">{text('type', { list: 'mat-types' })}</Row>
             <Row label="SPECT">{text('spec', { list: 'mat-specs' })}</Row>
