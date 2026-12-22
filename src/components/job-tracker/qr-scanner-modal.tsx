@@ -90,8 +90,9 @@ export function QrScannerModal({ open, onClose, onResult }: QrScannerModalProps)
           throw new Error('unsupported');
         }
         stream = await navigator.mediaDevices.getUserMedia({
-          // Ask for HD so the middle-of-frame read has detail to work with.
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          // Default size on purpose: asking iPhones for HD can switch to a
+          // lens that won't focus up close, and then nothing reads.
+          video: { facingMode: { ideal: 'environment' } },
           audio: false,
         });
         if (done) {
