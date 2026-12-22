@@ -342,7 +342,7 @@ export function sizeLine(m: Pick<Material, 'od' | 'innerD' | 'length'>): string 
  * the grade, spec, size, quantity and location in big letters.
  */
 /** Width (px) of the label's text column, where each big line has to fit. */
-const LABEL_TEXT_PX = 370;
+const LABEL_TEXT_PX = 280;
 
 /**
  * Biggest font size (px, up to `max`) that keeps `text` on one line within
@@ -369,8 +369,8 @@ function printLabel(m: Material) {
   const spec = m.spec && m.spec !== m.type ? m.spec : '';
   const size = sizeLine(m);
   // A spec too long for one line even at the smallest size wraps instead of being cut.
-  const specPx = fitPx(spec, 19, 700, 0);
-  const specStyle = specPx >= 11 ? `font-size:${specPx}px` : 'font-size:12px;white-space:normal';
+  const specPx = fitPx(spec, 15, 700, 0);
+  const specStyle = specPx >= 9 ? `font-size:${specPx}px` : 'font-size:10px;white-space:normal';
   // QTY + LOC share one line; the small captions count as ~half their letters.
   const qtyLoc = [m.qty && `QT ${m.qty} pcs`, m.place && `LO ${m.place}`].filter(Boolean).join('    ');
   printHtml(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>MAT-${m.number}</title>
@@ -378,24 +378,25 @@ function printLabel(m: Material) {
       @page { size: letter; margin: 12mm; }
       * { box-sizing: border-box; }
       .print-page { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
-      .label { width: 6.25in; margin: 2.2in auto 0; border: 2.5px solid #000; border-radius: 14px; padding: 14px 16px;
-               display: grid; grid-template-columns: 1.75in 1fr; gap: 16px; align-items: center; }
+      /* About 3/4 of the first size, a little right of center, to fit a folder. */
+      .label { width: 4.7in; margin: 2.2in 0.9in 0 auto; border: 2px solid #000; border-radius: 11px; padding: 10px 12px;
+               display: grid; grid-template-columns: 1.3in 1fr; gap: 12px; align-items: center; }
       .left { text-align: center; }
-      .qr { border: 2px solid #000; border-radius: 10px; padding: 6px; display: inline-block; line-height: 0; }
-      .qr svg { width: 1.55in; height: 1.55in; }
-      .num { margin-top: 8px; font: 900 30px/1 Arial, Helvetica, sans-serif; letter-spacing: 1px; }
-      .num small { display: block; font-size: 10px; letter-spacing: 3px; margin-bottom: 2px; font-weight: 700; }
+      .qr { border: 2px solid #000; border-radius: 8px; padding: 5px; display: inline-block; line-height: 0; }
+      .qr svg { width: 1.15in; height: 1.15in; }
+      .num { margin-top: 6px; font: 900 20px/1 Arial, Helvetica, sans-serif; letter-spacing: 0; white-space: nowrap; }
+      .num small { display: block; font-size: 8px; letter-spacing: 2px; margin-bottom: 2px; font-weight: 700; }
       .text { min-width: 0; }
       .grade, .spec, .size, .row { white-space: nowrap; overflow: hidden; }
       .grade { font-weight: 900; line-height: 1.1; }
-      .spec { font-weight: 700; margin-top: 5px; line-height: 1.15; }
-      .size { font-weight: 900; margin-top: 9px; line-height: 1.1; }
-      .row { display: flex; gap: 22px; margin-top: 9px; align-items: baseline; }
+      .spec { font-weight: 700; margin-top: 4px; line-height: 1.15; }
+      .size { font-weight: 900; margin-top: 7px; line-height: 1.1; }
+      .row { display: flex; gap: 16px; margin-top: 7px; align-items: baseline; }
       .qty, .loc { font-weight: 900; }
-      .qty b, .loc b { font-size: 12px; font-weight: 700; letter-spacing: 1px; margin-right: 4px; }
-      .small { font-size: 11px; margin-top: 6px; }
-      .foot { font-size: 10px; font-style: italic; margin-top: 6px; color: #333; }
-      .out { font-size: 13px; font-weight: 900; color: #c00; margin-top: 4px; }
+      .qty b, .loc b { font-size: 10px; font-weight: 700; letter-spacing: 1px; margin-right: 4px; }
+      .small { font-size: 9px; margin-top: 5px; }
+      .foot { font-size: 8px; font-style: italic; margin-top: 5px; color: #333; }
+      .out { font-size: 11px; font-weight: 900; color: #c00; margin-top: 4px; }
     </style></head><body>
     <div class="label">
       <div class="left">
@@ -403,10 +404,10 @@ function printLabel(m: Material) {
         <div class="num"><small>MATERIAL</small>MAT-${m.number}</div>
       </div>
       <div class="text">
-        <div class="grade" style="font-size:${fitPx(grade, 30)}px">${escHtml(grade)}</div>
+        <div class="grade" style="font-size:${fitPx(grade, 23)}px">${escHtml(grade)}</div>
         ${spec ? `<div class="spec" style="${specStyle}">${escHtml(spec)}</div>` : ''}
-        ${size ? `<div class="size" style="font-size:${fitPx(size, 26)}px">${escHtml(size)}</div>` : ''}
-        <div class="row" style="font-size:${fitPx(qtyLoc, 26)}px">
+        ${size ? `<div class="size" style="font-size:${fitPx(size, 20)}px">${escHtml(size)}</div>` : ''}
+        <div class="row" style="font-size:${fitPx(qtyLoc, 20)}px">
           ${m.qty ? `<div class="qty"><b>QTY</b>${escHtml(m.qty)} pcs</div>` : ''}
           ${m.place ? `<div class="loc"><b>LOC</b>${escHtml(m.place)}</div>` : ''}
         </div>
