@@ -391,22 +391,8 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
               <Input value={partNumber} onChange={(e) => setPartNumber(e.target.value)} className={`rounded-lg h-10 bg-background border-border text-sm ${hitPart ? hitClass : ''}`} />
             </div>
             <div>
-              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Place</Label>
-              {/* Native select: reliably shows the saved value on open and gives
-                  a native picker on mobile (better for shop-floor phones). */}
-              <select
-                value={place}
-                onChange={(e) => setPlace(e.target.value)}
-                className="w-full rounded-lg h-10 bg-background border border-border text-sm px-3 focus:outline-none focus:ring-1 focus:ring-primary"
-              >
-                <option value="">—</option>
-                {/* A saved place that isn't on the list (e.g. imported from
-                    Access: BODEGA, FILE 1) still shows and stays selected. */}
-                {place && !PLACE_OPTIONS.includes(place) && <option value={place}>{place}</option>}
-                {PLACE_OPTIONS.map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
+              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">PO#</Label>
+              <Input value={poNumber} onChange={(e) => setPoNumber(e.target.value)} className="rounded-lg h-10 bg-background border-border text-sm" />
             </div>
             <div>
               <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Name</Label>
@@ -428,12 +414,26 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
               />
             </div>
             <div>
-              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Heat#</Label>
-              <Input value={heatNumber} onChange={(e) => setHeatNumber(e.target.value)} placeholder="e.g. T3015" className="rounded-lg h-10 bg-background border-border" />
+              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Place</Label>
+              {/* Native select: reliably shows the saved value on open and gives
+                  a native picker on mobile (better for shop-floor phones). */}
+              <select
+                value={place}
+                onChange={(e) => setPlace(e.target.value)}
+                className="w-full rounded-lg h-10 bg-background border border-border text-sm px-3 focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                <option value="">—</option>
+                {/* A saved place that isn't on the list (e.g. imported from
+                    Access: BODEGA, FILE 1) still shows and stays selected. */}
+                {place && !PLACE_OPTIONS.includes(place) && <option value={place}>{place}</option>}
+                {PLACE_OPTIONS.map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
             </div>
             <div>
-              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">PO#</Label>
-              <Input value={poNumber} onChange={(e) => setPoNumber(e.target.value)} className="rounded-lg h-10 bg-background border-border text-sm" />
+              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Heat#</Label>
+              <Input value={heatNumber} onChange={(e) => setHeatNumber(e.target.value)} placeholder="e.g. T3015" className="rounded-lg h-10 bg-background border-border" />
             </div>
             <div>
               <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Date</Label>
