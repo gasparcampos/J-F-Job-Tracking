@@ -1211,7 +1211,7 @@ export default function Home() {
     }
   };
 
-  const handleSaveExtraPart = async (data: CreateExtraPartInput, existingId?: string): Promise<boolean> => {
+  const handleSaveExtraPart = async (data: CreateExtraPartInput, existingId?: string): Promise<ExtraPart | false> => {
     try {
       const res = await fetch(existingId ? `/api/extra-parts/${existingId}` : '/api/extra-parts', {
         method: existingId ? 'PUT' : 'POST',
@@ -1234,7 +1234,7 @@ export default function Home() {
         return [saved, ...prev];
       });
       toast({ title: 'Success', description: existingId ? 'Extra part updated' : 'Extra part saved' });
-      return true;
+      return saved;
     } catch (error) {
       console.error('Error saving extra part:', error);
       toast({ title: 'Error', description: 'Could not save extra part', variant: 'destructive' });
@@ -2399,6 +2399,7 @@ export default function Home() {
         jobs={jobs}
         employees={employees}
         onSave={handleSaveExtraPart}
+        onSavedOpen={(p) => setEditingExtraPart(p)}
         onClose={() => setEditingExtraPart(null)}
       />
 

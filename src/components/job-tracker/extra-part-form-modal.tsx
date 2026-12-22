@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { X, Save, Package, Printer } from 'lucide-react';
 import QRCode from 'react-qr-code';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -20,13 +22,25 @@ interface ExtraPartFormModalProps {
   part: ExtraPart | Record<string, never> | null;
   jobs: Job[];
   employees: Employee[];
-  onSave: (data: CreateExtraPartInput, existingId?: string) => Promise<boolean> | void;
+  onSave: (data: CreateExtraPartInput, existingId?: string) => Promise<ExtraPart | false>;
+  /** A new part saved from Save & Print: show it in this form (now editing). */
+  onSavedOpen?: (part: ExtraPart) => void;
   onClose: () => void;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave, onClose }: ExtraPartFormModalProps) {
+/** The label's QR as SVG markup. */
+function qrSvgFor(value: string): string {
+  const el = document.createElement('div');
+  const root = createRoot(el);
+  flushSync(() => root.render(<QRCode value={value} size={170} />));
+  const svg = el.innerHTML;
+  root.unmount();
+  return svg;
+}
+
+export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave, onSavedOpen, onClose }: ExtraPartFormModalProps) {
   const isEditing = !!part && 'id' in part && typeof (part as ExtraPart).id === 'string';
   const existing = isEditing ? (part as ExtraPart) : null;
 
@@ -49,7 +63,6 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
   const [active, setActive] = useState(true);
   const [exitDate, setExitDate] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const qrRef = useRef<HTMLDivElement>(null);
 
   // Deep link encoded in the QR. Scanning it opens the app, jumps to the
   // Extra Parts tab, and pops this record open in edit mode so the part can
@@ -115,6 +128,9 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
   const matchBadge = (
     <span className="ml-1.5 text-[9px] font-bold text-white bg-green-600 rounded px-1.5 py-px normal-case tracking-normal">✓ match</span>
   );
+
+  // A new part matched to a job: QTY is what's left to fill, so it lights up.
+  const needQty = !isEditing && !!jobId && !partQty.trim();
 
   const applyMatch = () => {
     if (!matchedJob) return;
@@ -184,18 +200,20 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
   // Print a small storage label: the QR plus the key identifying info, so it
   // can be taped to the stored piece. Only the label is printed, not the UI.
   // Printing writes "UPDATE @ <today>" in PART NOTES and saves it (form stays open).
+  // Works for a new part too: it's saved first, then the form stays open on it.
   const handlePrintLabel = async () => {
     const notes = stampUpdate(partNotes);
     setPartNotes(notes);
-    if (existing) {
-      setIsSaving(true);
-      try {
-        if ((await onSave(payload(notes), existing.id)) === false) return;
-      } finally {
-        setIsSaving(false);
-      }
+    setIsSaving(true);
+    let saved: ExtraPart | false;
+    try {
+      saved = await onSave(payload(notes), existing?.id);
+    } finally {
+      setIsSaving(false);
     }
-    const qrSvg = qrRef.current?.querySelector('svg')?.outerHTML ?? '';
+    if (!saved) return;
+    if (!existing) onSavedOpen?.(saved);
+    const qrSvg = qrSvgFor(`${window.location.origin}/?extraPart=${saved.id}`);
     const fmtDate = fmtAccessDate;
     // Same fields, same order as the Access EXTRA1 form (FOR_JF dropped).
     // Every row always prints so all labels share one fixed layout.
@@ -287,7 +305,7 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handlePrintLabel}
+                onClick={() => void handlePrintLabel()}
                 disabled={isSaving}
                 className="gap-1.5 rounded-lg"
                 title="Writes UPDATE @ today in PART NOTES, saves, then prints the label"
@@ -373,26 +391,6 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
               <Input value={partNumber} onChange={(e) => setPartNumber(e.target.value)} className={`rounded-lg h-10 bg-background border-border text-sm ${hitPart ? hitClass : ''}`} />
             </div>
             <div>
-              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">PO#</Label>
-              <Input value={poNumber} onChange={(e) => setPoNumber(e.target.value)} className="rounded-lg h-10 bg-background border-border text-sm" />
-            </div>
-            <div>
-              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Name</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} className="rounded-lg h-10 bg-background border-border text-sm" />
-            </div>
-          </div>
-
-          {/* Per-entry fields */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
-              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Part Qty</Label>
-              <Input value={partQty} onChange={(e) => handleQtyChange(e.target.value)} placeholder="e.g. 2" className="rounded-lg h-10 bg-background border-border" />
-            </div>
-            <div>
-              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Heat#</Label>
-              <Input value={heatNumber} onChange={(e) => setHeatNumber(e.target.value)} placeholder="e.g. T3015" className="rounded-lg h-10 bg-background border-border" />
-            </div>
-            <div>
               <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Place</Label>
               {/* Native select: reliably shows the saved value on open and gives
                   a native picker on mobile (better for shop-floor phones). */}
@@ -409,6 +407,33 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
                   <option key={p} value={p}>{p}</option>
                 ))}
               </select>
+            </div>
+            <div>
+              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Name</Label>
+              <Input value={name} onChange={(e) => setName(e.target.value)} className="rounded-lg h-10 bg-background border-border text-sm" />
+            </div>
+          </div>
+
+          {/* Per-entry fields */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <Label className={`text-[10px] font-semibold uppercase tracking-widest mb-1 block ${needQty ? 'text-amber-500' : 'text-muted-foreground'}`}>
+                Part Qty{needQty && <span className="ml-1.5 normal-case tracking-normal">← fill in</span>}
+              </Label>
+              <Input
+                value={partQty}
+                onChange={(e) => handleQtyChange(e.target.value)}
+                placeholder="e.g. 2"
+                className={`rounded-lg h-10 bg-background border-border ${needQty ? 'search-flash border-2 !border-amber-400 bg-amber-400/15 ring-2 ring-amber-400/50' : ''}`}
+              />
+            </div>
+            <div>
+              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Heat#</Label>
+              <Input value={heatNumber} onChange={(e) => setHeatNumber(e.target.value)} placeholder="e.g. T3015" className="rounded-lg h-10 bg-background border-border" />
+            </div>
+            <div>
+              <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">PO#</Label>
+              <Input value={poNumber} onChange={(e) => setPoNumber(e.target.value)} className="rounded-lg h-10 bg-background border-border text-sm" />
             </div>
             <div>
               <Label className="text-[10px] font-semibold text-muted-foreground uppercase tracking-widest mb-1 block">Date</Label>
@@ -479,7 +504,7 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
                 entry in edit mode (for pulling the part during inventory). */}
             {isEditing && qrValue && (
               <div className="flex flex-col items-center justify-center gap-1.5 p-3 border border-dashed border-border rounded-xl bg-muted/20 sm:w-40 shrink-0">
-                <div ref={qrRef} className="bg-white p-2 rounded-lg">
+                <div className="bg-white p-2 rounded-lg">
                   <QRCode value={qrValue} size={104} />
                 </div>
                 <p className="text-[9px] text-muted-foreground text-center leading-tight">
@@ -494,6 +519,17 @@ export function ExtraPartFormModal({ part, jobs: currentJobs, employees, onSave,
           <div className="sticky bottom-0 z-10 -mx-6 -mb-6 px-6 py-4 bg-card border-t border-border flex gap-3">
             <Button type="button" onClick={onClose} variant="outline" className="flex-1 h-12 rounded-lg font-semibold uppercase tracking-wider border-border">
               Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handlePrintLabel()}
+              disabled={isSaving}
+              variant="outline"
+              className="h-12 rounded-lg font-semibold uppercase tracking-wider border-primary/60 text-primary hover:bg-primary/10 px-4"
+              title="Saves (writes UPDATE @ today in PART NOTES), prints the label and keeps this window open"
+            >
+              <Printer size={18} className="sm:mr-2" />
+              <span className="hidden sm:inline">Save &amp; Print</span>
             </Button>
             <Button type="submit" disabled={isSaving} className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground h-12 rounded-lg font-semibold uppercase tracking-wider shadow-lg shadow-primary/30 disabled:opacity-50">
               <Save size={16} className="mr-2" />
