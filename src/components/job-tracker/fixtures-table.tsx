@@ -24,7 +24,7 @@ const CELL = 'px-3 py-2 text-xs';
 
 export function FixturesTable({ fixtures, onEdit, onDelete }: FixturesTableProps) {
   return (
-    <div className="w-full bg-card rounded-2xl border border-border shadow-xl overflow-hidden">
+    <div className="fixtures-peach w-full bg-card rounded-2xl border border-border shadow-xl overflow-hidden">
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>

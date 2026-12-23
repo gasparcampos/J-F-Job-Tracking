@@ -455,6 +455,21 @@
   background-color: rgba(255, 255, 255, 0.22);
 }
 
+/* Fixtures tab: peach table (the Access / Excel fixtures sheet colors). */
+.jf-brand .fixtures-peach {
+  --card: #f8cbad;
+  --card-foreground: #3a1d0b;
+  --foreground: #3a1d0b;
+  --muted: #f4b98f;
+  --muted-foreground: #6b3a17;
+  --border: #e9a77a;
+  --primary: #9a3412;
+  color: #3a1d0b;
+}
+.jf-brand .fixtures-peach tbody tr:nth-child(even) {
+  background-color: rgba(255, 255, 255, 0.25);
+}
+
 /* Material tab: keeps the gray / blue look of the Access frmSearch form. */
 .jf-brand .access-look thead tr,
 .jf-brand .access-look thead tr:hover {

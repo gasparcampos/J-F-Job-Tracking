@@ -128,6 +128,7 @@ export default function Home() {
     window.location.href = '/login?as=admin';
   };
   const [searchQuery, setSearchQuery] = useState('');
+  const [refreshingSearch, setRefreshingSearch] = useState(false);
   // Search box of the Table > Historial (Access archive) tab.
   const [historyQuery, setHistoryQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -1753,15 +1754,21 @@ export default function Home() {
               placeholder="Search JOB#, PO#, DWG#, Part#, name..."
               className="w-full h-10 pl-9 pr-9 rounded-xl bg-muted border border-border text-sm text-card-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary/50 transition-all"
             />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-card-foreground transition-colors"
-                aria-label="Clear search"
-              >
-                <X size={15} />
-              </button>
-            )}
+            {/* Always there: clears the search and reloads the data. */}
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setRefreshingSearch(true);
+                void refreshData().finally(() => setRefreshingSearch(false));
+              }}
+              disabled={refreshingSearch}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 h-7 w-7 inline-flex items-center justify-center rounded-lg bg-primary/15 text-primary hover:bg-primary hover:text-primary-foreground transition-colors"
+              aria-label="Clear search and refresh"
+              title="Clear search and refresh"
+            >
+              {refreshingSearch ? <Loader2 size={15} className="animate-spin" /> : <X size={16} strokeWidth={2.75} />}
+            </button>
           </div>
         </div>
 
