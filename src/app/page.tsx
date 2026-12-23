@@ -2178,6 +2178,7 @@ export default function Home() {
                   onCountChange={setActivePoCount}
                   onBack={() => setTableTab('active')}
                   onOpenJob={setPdfJob}
+                  userName={me?.user?.name}
                 />
               ) : tableTab === 'access-history' ? (
                 <AccessHistoryView query={historyQuery} />

@@ -69,6 +69,8 @@ interface Props {
   onBack?: () => void;
   /** Open a board job (from the search results). */
   onOpenJob?: (job: Job) => void;
+  /** Who is logged in: a new PO is authorized by them. */
+  userName?: string;
 }
 
 // The last PO list this page downloaded (~4 MB). Kept while the page is open,
@@ -81,7 +83,7 @@ let lastList: { etag: string; pos: PoSummary[]; lookups: PoLookups } | null = nu
  * (Access startup screen), OLD FILES = every PO (MAIN-VIEW), SUPPLIERS,
  * REPORTS (TONY-ONLY) and SETUP (employees, shipping methods, company).
  */
-export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOpenPoHandled, onCountChange, onBack, onOpenJob }: Props) {
+export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOpenPoHandled, onCountChange, onBack, onOpenJob, userName }: Props) {
   const [view, setView] = useState<View>('outside');
   const [pos, setPos] = useState<PoSummary[] | null>(lastList?.pos ?? null);
   const [lookups, setLookups] = useState<PoLookups>(lastList?.lookups ?? EMPTY_LOOKUPS);
@@ -554,6 +556,7 @@ export function PurchaseOrdersView({ jobs, departments, refreshKey, openPo, onOp
         departments={departments}
         onClose={() => setPoId(null)}
         onSaved={load}
+        userName={userName}
         onEditSupplier={(s, done) => setSupplierEdit({ s, done })}
       />
       <PoSupplierModal

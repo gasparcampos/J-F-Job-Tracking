@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import type { Department, Job } from '@/types';
-import type { PoLine, PoLookups, PoSupplier, PurchaseOrder } from '@/types/po';
+import type { PoEmployee, PoLine, PoLookups, PoSupplier, PurchaseOrder } from '@/types/po';
 import {
   DESCRIPTION_OPTIONS,
   EMPLOYEE_RECEIVED_OPTIONS,
@@ -288,6 +288,20 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
   onEditSupplier: (supplier: PoSupplier | null, onDone?: (s: PoSupplier) => void) => void;
+  /** Who is logged in: a new PO is authorized by them. */
+  userName?: string;
+}
+
+// "Gaspar" (login) = GASPAR CAMPOS (Access employee): first name, or full name, without case/accents.
+const foldName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+function employeeForUser(employees: PoEmployee[], userName?: string): PoEmployee | null {
+  const u = foldName(userName ?? '');
+  if (!u) return null;
+  return (
+    employees.find((e) => foldName(`${e.firstName} ${e.lastName}`) === u) ??
+    employees.find((e) => foldName(e.firstName) === u) ??
+    null
+  );
 }
 
 /**
@@ -314,7 +328,7 @@ function clearNewDraft() {
   } catch {}
 }
 
-export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved, onEditSupplier }: Props) {
+export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved, onEditSupplier, userName }: Props) {
   const { toast } = useToast();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loading, setLoading] = useState(false);
@@ -374,6 +388,17 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poId]);
+
+  // Authorized By is whoever is logged in, so the field stays hidden. It only
+  // shows when the login has no Access employee (or there's no login).
+  const myEmployee = useMemo(() => employeeForUser(lookups.employees, userName), [lookups.employees, userName]);
+  useEffect(() => {
+    if (!isNew || !draft || draft.employeeId || !myEmployee) return;
+    const next = { ...draft, employeeId: myEmployee.id };
+    // Filling it in for them isn't an unsaved change.
+    if (JSON.stringify(draft) === baseline.current) baseline.current = JSON.stringify(next);
+    setDraft(next);
+  }, [isNew, draft, myEmployee]);
 
   // Keep the unsaved new PO in this browser while it's being filled in.
   useEffect(() => {
@@ -704,6 +729,13 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                     ))}
                   </datalist>
                 </Row>
+                <Row label="Order Date *">
+                  <Input type="date" className={`${SM} max-w-[11rem] font-semibold`} value={draft.orderDate} onChange={(e) => set('orderDate', e.target.value)} />
+                </Row>
+                <Row label="ETA *" labelClass="text-red-600">
+                  <Input type="date" className={`${SM} max-w-[11rem] font-semibold text-red-600`} value={draft.eta} onChange={(e) => set('eta', e.target.value)} />
+                </Row>
+                {!myEmployee && (
                 <Row label="Authorized By *">
                   <select className={SEL} value={draft.employeeId} onChange={(e) => set('employeeId', e.target.value)}>
                     <option value="">— choose —</option>
@@ -716,16 +748,11 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                       ))}
                   </select>
                 </Row>
+                )}
                 {/* Time Order is stamped on save and shown only on the printed PO. */}
               </div>
 
               <div className="space-y-1.5">
-                <Row label="Order Date *">
-                  <Input type="date" className={`${SM} max-w-[11rem] font-semibold`} value={draft.orderDate} onChange={(e) => set('orderDate', e.target.value)} />
-                </Row>
-                <Row label="ETA *" labelClass="text-red-600">
-                  <Input type="date" className={`${SM} max-w-[11rem] font-semibold text-red-600`} value={draft.eta} onChange={(e) => set('eta', e.target.value)} />
-                </Row>
                 <Row label="Shipping Method *">
                   <select className={SEL} value={draft.shippingMethodId} onChange={(e) => set('shippingMethodId', e.target.value)}>
                     <option value="">— choose —</option>
