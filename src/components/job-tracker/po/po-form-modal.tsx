@@ -294,6 +294,26 @@ interface Props {
  * The Access "Purchase Orders" form: header, lines (subform), receive box,
  * NOTES, M-T-R files, Print. Saving moves the WO jobs on the board.
  */
+const NEW_DRAFT_KEY = 'jf-po-new-draft';
+function readNewDraft(): Draft | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(NEW_DRAFT_KEY) ?? 'null');
+    return d && Array.isArray(d.lines) && !d.id ? (d as Draft) : null;
+  } catch {
+    return null;
+  }
+}
+function writeNewDraft(d: Draft) {
+  try {
+    localStorage.setItem(NEW_DRAFT_KEY, JSON.stringify(d));
+  } catch {}
+}
+function clearNewDraft() {
+  try {
+    localStorage.removeItem(NEW_DRAFT_KEY);
+  } catch {}
+}
+
 export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved, onEditSupplier }: Props) {
   const { toast } = useToast();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -307,14 +327,34 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
   const fileRef = useRef<HTMLInputElement>(null);
   // A new PO stops being "new" once it's saved (it then has an id / PO number).
   const isNew = poId === 'new' && !draft?.id;
+  // What the form held when it was opened / last saved: anything else is unsaved.
+  const baseline = useRef('');
+  const dirty = !!draft && (JSON.stringify(draft) !== baseline.current || pendingFiles.length > 0);
+  const startFrom = (d: Draft | null) => {
+    baseline.current = d ? JSON.stringify(d) : '';
+    setDraft(d);
+  };
 
   useEffect(() => {
     setBoardMessages([]);
     setPendingFiles([]);
     setHint('');
     setCopied(readCopiedLine());
-    if (!poId) return setDraft(null);
-    if (poId === 'new') return setDraft(blankDraft());
+    if (!poId) return startFrom(null);
+    if (poId === 'new') {
+      const blank = blankDraft();
+      baseline.current = JSON.stringify(blank);
+      // A new PO that never got saved (closed by mistake, page reloaded, session
+      // ran out): offer it back instead of losing what was typed.
+      const kept = readNewDraft();
+      if (kept && window.confirm(`There is an unsaved new PO${kept.supplierName ? ` for ${kept.supplierName}` : ''}. Restore it?`)) {
+        setDraft(kept);
+      } else {
+        clearNewDraft();
+        setDraft(blank);
+      }
+      return;
+    }
     let alive = true;
     setLoading(true);
     fetch(`/api/pos/${poId}`)
@@ -326,7 +366,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
           onClose();
           return;
         }
-        setDraft({ ...po, lines: po.lines.length ? po.lines : [emptyLine(po.orderDate)] });
+        startFrom({ ...po, lines: po.lines.length ? po.lines : [emptyLine(po.orderDate)] });
       })
       .finally(() => alive && setLoading(false));
     return () => {
@@ -334,6 +374,18 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poId]);
+
+  // Keep the unsaved new PO in this browser while it's being filled in.
+  useEffect(() => {
+    if (isNew && draft && dirty) writeNewDraft(draft);
+  }, [isNew, draft, dirty]);
+
+  // Close Form / X: ask first when something would be lost.
+  const requestClose = () => {
+    if (dirty && !window.confirm('This PO has changes that are NOT saved. Close without saving?')) return;
+    if (isNew) clearNewDraft();
+    onClose();
+  };
 
   const supplier = useMemo(() => lookups.suppliers.find((s) => s.id === draft?.supplierId) ?? null, [lookups.suppliers, draft?.supplierId]);
   const kind = draft ? poKind(draft, supplier) : 'none';
@@ -499,6 +551,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
         return null;
       }
       const po: PurchaseOrder = data.po;
+      if (isNew) clearNewDraft();
       if (pendingFiles.length) await uploadFiles(po.id, pendingFiles);
       setPendingFiles([]);
       const messages: string[] = data.board?.messages ?? [];
@@ -509,7 +562,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
       });
       onSaved();
       if (andClose && !messages.length) onClose();
-      else setDraft({ ...po, lines: po.lines.length ? po.lines : [emptyLine(po.orderDate)] });
+      else startFrom({ ...po, lines: po.lines.length ? po.lines : [emptyLine(po.orderDate)] });
       return po;
     } finally {
       setSaving(false);
@@ -569,7 +622,7 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
             {saving ? <Loader2 size={15} className="animate-spin" /> : <Printer size={15} />} Print Order
           </Button>
         )}
-        <button onClick={onClose} className="hover:bg-muted p-2 rounded-lg text-muted-foreground hover:text-card-foreground" aria-label="Close form">
+        <button onClick={requestClose} className="hover:bg-muted p-2 rounded-lg text-muted-foreground hover:text-card-foreground" aria-label="Close form">
           <X size={20} />
         </button>
       </div>
@@ -893,7 +946,8 @@ export function PoFormModal({ poId, lookups, jobs, departments, onClose, onSaved
                 />
               </label>
               <div className="ml-auto flex gap-2">
-                <Button type="button" variant="outline" onClick={onClose}>
+                {/* Kept apart from Save so it isn't pressed by mistake. */}
+                <Button type="button" variant="ghost" onClick={requestClose} className="mr-6 text-muted-foreground">
                   Close Form
                 </Button>
                 <Button type="button" variant="outline" disabled={saving} onClick={() => save(false)} className="gap-1.5">
