@@ -1,4 +1,5 @@
 import { printHtml, escHtml as esc } from '@/lib/print-html';
+import { JF_LOGO_DATA_URL } from '@/lib/jf-logo';
 import { lineSubtotal, money, poTotal, time12, usDate } from '@/lib/po-shared';
 import type { PoLookups, PoSupplier, PurchaseOrder } from '@/types/po';
 
@@ -87,7 +88,7 @@ export function printPurchaseOrder(po: PurchaseOrder, lookups: PoLookups, suppli
   </style></head><body>
     <div class="top">
       <div>
-        <img class="logo" src="/jf-machine-shop-logo.png" alt="${esc(c.name)}" />
+        <img class="logo" src="${JF_LOGO_DATA_URL}" alt="${esc(c.name)}" />
         <div>${esc(c.address)}</div>
         <div>${esc(c.city)}, ${esc(c.state)} ${esc(zip(c.postalCode))}</div>
         <div>Phone: ${esc(phone(c.phone))}${email ? `  Email: ${esc(email)}` : ''}</div>
