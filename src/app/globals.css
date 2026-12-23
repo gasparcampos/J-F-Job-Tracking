@@ -439,6 +439,22 @@
   background-color: rgba(255, 255, 255, 0.035);
 }
 
+/* Extra Parts tab: sky-blue table so it can't be mistaken for Active.
+   Dark text; links / Place in dark blue (orange is unreadable on sky blue). */
+.jf-brand .extra-sky {
+  --card: #87ceeb;
+  --card-foreground: #06243a;
+  --foreground: #06243a;
+  --muted: #6ec3e6;
+  --muted-foreground: #0b3a5c;
+  --border: #4aa3c9;
+  --primary: #0b4f8a;
+  color: #06243a;
+}
+.jf-brand .extra-sky tbody tr:nth-child(even) {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
 /* Material tab: keeps the gray / blue look of the Access frmSearch form. */
 .jf-brand .access-look thead tr,
 .jf-brand .access-look thead tr:hover {

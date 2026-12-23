@@ -21,7 +21,7 @@ interface ExtraPartsTableProps {
 
 export function ExtraPartsTable({ parts, onEdit, onDelete }: ExtraPartsTableProps) {
   return (
-    <div className="w-full bg-card rounded-2xl border border-border shadow-xl overflow-hidden">
+    <div className="extra-sky w-full bg-card rounded-2xl border border-border shadow-xl overflow-hidden">
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>
