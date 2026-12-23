@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/hooks/use-toast';
 import type { Job, Department } from '@/types';
 import { visibleDepartments, completeTargets } from '@/lib/dept-flow';
-import { assignmentForDept } from '@/lib/dept-assignments';
+import { assignmentForDept, ownerOf } from '@/lib/dept-assignments';
 import { sameName } from '@/lib/names';
 import { DictationButton } from '@/components/job-tracker/dictation-button';
 import { InProgressTicker } from '@/components/job-tracker/in-progress-ticker';
@@ -162,10 +162,14 @@ export default function FloorPage() {
     () => new Set(departments.filter((d) => assignmentForDept(d.name)?.kind === 'open').map((d) => d.id)),
     [departments],
   );
+  // Who each job belongs to (a blank assignee in a fixed area = that area's person).
+  const deptNames = useMemo(() => new Map(departments.map((d) => [d.id, d.name])), [departments]);
+  const ownerFor = useCallback((j: Job) => ownerOf(j.assignedTo, deptNames.get(j.departmentId)), [deptNames]);
+
   // Unassigned job in an open area: anyone working that area can take it.
   const isAvailable = useCallback(
-    (j: Job) => openDeptIds.has(j.departmentId) && !j.assignedTo?.trim() && !j.inProgress,
-    [openDeptIds],
+    (j: Job) => openDeptIds.has(j.departmentId) && !ownerFor(j) && !j.inProgress,
+    [openDeptIds, ownerFor],
   );
 
   // Jobs a person sees in a department: a machinist only sees the jobs
@@ -178,9 +182,9 @@ export default function FloorPage() {
           j.departmentId === deptId &&
           !j.shipped &&
           j.deviationStatus !== 'pending' &&
-          (me?.user?.role !== 'machinist' || sameName(j.assignedTo, me.user.name) || isAvailable(j)),
+          (me?.user?.role !== 'machinist' || sameName(ownerFor(j), me.user.name) || isAvailable(j)),
       ),
-    [jobs, me, isAvailable],
+    [jobs, me, isAvailable, ownerFor],
   );
 
   const tabJobs = useMemo(
@@ -197,9 +201,9 @@ export default function FloorPage() {
   const myQueue = useMemo(
     () =>
       me?.user?.role === 'machinist'
-        ? tabJobs.filter((j) => sameName(j.assignedTo, me.user!.name)).map((j) => j.id)
+        ? tabJobs.filter((j) => sameName(ownerFor(j), me.user!.name)).map((j) => j.id)
         : [],
-    [tabJobs, me],
+    [tabJobs, me, ownerFor],
   );
   const focusId = useMemo(() => {
     const mine = tabJobs.filter((j) => myQueue.includes(j.id));
@@ -217,9 +221,9 @@ export default function FloorPage() {
         depts.has(j.departmentId) &&
         !j.shipped &&
         j.deviationStatus !== 'pending' &&
-        (sameName(j.assignedTo, me.user!.name) || isAvailable(j)),
+        (sameName(ownerFor(j), me.user!.name) || isAvailable(j)),
     );
-  }, [me, jobs, isAvailable]);
+  }, [me, jobs, isAvailable, ownerFor]);
   // How many jobs are waiting to be taken in this tab (machinists only).
   const availableHere = useMemo(
     () => (me?.user?.role === 'machinist' ? tabJobs.filter(isAvailable).length : 0),
@@ -238,7 +242,7 @@ export default function FloorPage() {
   const isMachinist = me?.user?.role === 'machinist';
   // Machinists can only Start/Complete the jobs assigned to them (or take an
   // available one in an open area with Start).
-  const isMine = (job: Job) => !isMachinist || sameName(job.assignedTo, me?.user?.name);
+  const isMine = (job: Job) => !isMachinist || sameName(ownerFor(job), me?.user?.name);
   const canStart = (job: Job) => isMine(job) || (isMachinist && isAvailable(job));
 
   const errorText = async (res: Response) => {

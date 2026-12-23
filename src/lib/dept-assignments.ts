@@ -50,6 +50,18 @@ export function assignmentForDept(deptName?: string | null): DeptAssignment | un
   return deptName ? DEPT_ASSIGNMENTS[deptName.trim().toUpperCase()] : undefined;
 }
 
+/**
+ * Who a job belongs to: its assignee, or — when it was left blank in an area
+ * that always has the same person (FINAL INSPECTION → Estrada) — that person.
+ * Keeps such a job from vanishing off its owner's floor screen.
+ */
+export function ownerOf(assignedTo: string | undefined | null, deptName?: string | null): string {
+  const set = assignedTo?.trim();
+  if (set) return set;
+  const rule = assignmentForDept(deptName);
+  return rule?.kind === 'fixed' ? rule.name : '';
+}
+
 // Names compare without case/accents ("Angel" = "Ángel").
 const fold = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();

@@ -4,7 +4,7 @@ import { machinistSession } from './auth-guard';
 import { completeTargets, visibleDepartments } from './dept-flow';
 import { verifyPinAttempt } from './pin-attempt';
 import { sameName } from './names';
-import { assignmentForDept } from './dept-assignments';
+import { assignmentForDept, ownerOf } from './dept-assignments';
 
 const deny = (error: string, status = 403) => NextResponse.json({ error }, { status });
 
@@ -44,10 +44,14 @@ export async function machinistJobGuard(
   if (!user.departmentIds.includes(job.departmentId)) return deny('Este trabajo no está en tu departamento');
   if (job.deviationStatus === 'pending' || job.shipped) return deny('Este trabajo no está disponible');
 
+  const deptName = (await departmentsDB.findAll()).find((d) => d.id === job.departmentId)?.name;
+  // A blank assignee in a fixed area (FINAL INSPECTION → Estrada) is that area's person.
+  const owner = ownerOf(job.assignedTo, deptName);
+
   // Start and Complete: only the person the job is assigned to, confirmed with their PIN.
   const requireOwnerPin = async (): Promise<NextResponse | null> => {
-    if (!sameName(job.assignedTo, user.name)) {
-      return deny(job.assignedTo ? `This job is assigned to ${job.assignedTo}` : 'Unassigned — talk to your manager');
+    if (!sameName(owner, user.name)) {
+      return deny(owner ? `This job is assigned to ${owner}` : 'Unassigned — talk to your manager');
     }
     const check = await verifyPinAttempt(user, pin);
     return check.ok ? null : deny(check.error, check.status === 429 ? 429 : 403);
@@ -57,9 +61,8 @@ export async function machinistJobGuard(
     if (job.inProgress) return null; // Pause needs no PIN
     // Open area (MILL): an unassigned job is up for grabs — whoever starts it
     // with their PIN takes it.
-    if (!job.assignedTo?.trim()) {
-      const dept = (await departmentsDB.findAll()).find((d) => d.id === job.departmentId);
-      if (assignmentForDept(dept?.name)?.kind === 'open') {
+    if (!owner) {
+      if (assignmentForDept(deptName)?.kind === 'open') {
         const check = await verifyPinAttempt(user, pin);
         if (!check.ok) return deny(check.error, check.status === 429 ? 429 : 403);
         if (body) {

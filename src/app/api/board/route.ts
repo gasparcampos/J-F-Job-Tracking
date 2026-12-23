@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { jobsDB, departmentsDB, usersDB } from '@/lib/json-db';
 import { visibleDepartments } from '@/lib/dept-flow';
+import { ownerOf } from '@/lib/dept-assignments';
 
 export const runtime = 'nodejs';
 
@@ -27,6 +28,7 @@ export async function GET() {
       .sort((a, b) => a.order - b.order);
 
     const ids = new Set(departments.map((d) => d.id));
+    const deptName = new Map(depts.map((d) => [d.id, d.name]));
     const boardJobs = jobs
       .filter((j) => ids.has(j.departmentId) && !j.shipped && j.deviationStatus !== 'pending')
       .sort((a, b) => (a.priority ?? 3) - (b.priority ?? 3) || (a.order ?? 0) - (b.order ?? 0))
@@ -38,7 +40,7 @@ export async function GET() {
         priority: j.priority ?? 3,
         quantity: j.quantity ?? '',
         dueDate: j.dueDate ? String(j.dueDate).slice(0, 10) : '',
-        assignedTo: j.assignedTo ?? '',
+        assignedTo: ownerOf(j.assignedTo, deptName.get(j.departmentId)),
         inProgress: !!j.inProgress,
       }));
 
